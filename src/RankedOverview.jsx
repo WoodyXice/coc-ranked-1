@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { formatTime } from "./battle-time.mjs";
 import StrategyNetwork from "./StrategyNetwork.jsx";
 import OverviewStrategyChart from "./OverviewStrategyChart.jsx";
@@ -82,10 +82,12 @@ export default function RankedOverview({ rows, strategies, metricsByTag, metricS
           sample={net && `杯/日 · ${net.stats.completedDays} 个完整联赛日`}
           onClick={net && onLookupPlayer && (() => onLookupPlayer(net.player.playerTag))} />
     </div>
-    {!!rows.length && <StrategyNetwork key={chartScope} rows={rows} strategies={byUsage} metricsByTag={metricsByTag}
-      metricStatuses={metricStatuses} mapSelection={mapSelection} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
-    {!!byUsage.length && <OverviewStrategyChart key={chartScope} strategies={byUsage} total={recognized}
-      onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
+    <Fragment key={chartScope}>
+      {!!rows.length && <StrategyNetwork rows={rows} strategies={byUsage} metricsByTag={metricsByTag}
+        metricStatuses={metricStatuses} mapSelection={mapSelection} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
+      {!!byUsage.length && <OverviewStrategyChart strategies={byUsage} total={recognized}
+        onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
+    </Fragment>
     {fallback && <p className="overview-footnote">接口未返回段位，显示官方全球杯数榜。</p>}
   </section>;
 }

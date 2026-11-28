@@ -74,6 +74,7 @@ npm run harness
 | 榜单 10 分钟缓存、旧榜重试、按需批量指标、同一联赛日优先续采尚未查询的玩家 | [legend-metric-batch.test.mjs](test/legend-metric-batch.test.mjs)、[legend-request-cache.test.mjs](test/legend-request-cache.test.mjs)、[legend-metrics.test.mjs](test/legend-metrics.test.mjs) |
 | Excel 往返、部分收集、过期后重启、换范围、密钥与日期隔离 | [工作簿读写](test/legend-workbook.test.mjs)、[快照调度](test/legend-snapshots.test.mjs)、[重新验证](test/legend-request-cache.test.mjs) |
 | 首页代表玩家、节点间距、流派归属、连线、名称避让、四档密度及全员点位逐人命中 | [strategy-map-board.test.mjs](test/strategy-map-board.test.mjs)、[strategy-map-layout.test.mjs](test/strategy-map-layout.test.mjs)、[strategy-map-labels.test.mjs](test/strategy-map-labels.test.mjs)、[atlas-population.test.mjs](test/atlas-population.test.mjs) |
+| 总览分批加载或换范围时关系图和流派柱状图各出现一次 | [总览渲染](test/ranked-overview.test.mjs) |
 | 两种流派的成员归属、色块重叠与交集点命中 | [strategy-intersections.test.mjs](test/strategy-intersections.test.mjs)、[strategy-map-board.test.mjs](test/strategy-map-board.test.mjs) |
 | 关系图的多流派交集、三星率与场数口径、进攻杯和净杯条件、缺失指标与零值 | [network-metrics.test.mjs](test/network-metrics.test.mjs)、[insights.test.mjs](test/insights.test.mjs) |
 | 本地账号加密、旧库迁移、查询历史、快照、旧备注 | [accounts.test.mjs](test/accounts.test.mjs)、[migrations.test.mjs](test/migrations.test.mjs)、[database.test.mjs](test/database.test.mjs)、[defense-notes.test.mjs](test/defense-notes.test.mjs) |
@@ -92,6 +93,7 @@ npm start -- "--user-data-dir=$qaProfile"
 3. 在全球榜按三星率先降后升，核对视口外成员参与、零值可排序、缺项始终在末尾。挑选用过两种流派的玩家核对两份样本和流派内前三，点名字查看个人战报再返回。地区榜按同样流程验证，切换地区后确认流派归属，在顶栏输入当前榜的一位玩家名并打开，返回后确认排序与榜单还在；切换地区时搜索结果跟随当前名单。模拟 10 分钟边界、手动刷新和换密钥。传奇 I 与周排位各取一例，确认日净杯和周总杯符号。
 4. 在带测试发布数据的更新器上模拟连续两个正式版、断网重试与便携版入口；发布后再核对真实最新版本。查看示例和开发模式用于验界面，打包安装版用于验升级链路。
 5. 总览分别用 200 人、10,000 人及请求 10,000 实收 200 的夹具验证。切换范围、密度并返回，核对榜单实收人数、战报覆盖和图中人数。在大榜的「查看玩家」搜索第 10,000 名并下钻。测试后续页失败时可以从保留记录打开战报和刷新重试。宽屏与窄屏分别核对可见节点数量、区名和玩家标签间距，通过「查看玩家」打开一个图上没有标出的玩家，再返回。展开「筛选」，叠加两种流派、三星率至少 75% 和有效进攻至少 4 场。两种流派分别有 4/4 和 2/4 三星时，按总体计算应命中，按各流派计算应排除。验证净杯为零、交集为空以及只有 8 攻、7 防的情况。切换分区、节点大小或从战报返回后，名单仍应与全榜交集一致。
+   分批收集战报时，连续编辑尚未提交的榜单范围，并从页首滚到页底。榜单有玩家时应恰有一张关系图，有有效流派数据时其后应恰有一张柱状图。同一范围的后续批次保留两张图的选择。提交新范围、刷新和从全球榜切回后再核对数量。
 6. 在 200 人夹具验证「流派交集」图中人数等于两种打法的玩家并集，其余人可从折叠名单查看。切到「常用流派」和「全员」应绘制 200 个节点。再切「标准」核对代表玩家人数。对常用龙流且用过蓝胖的玩家，点蓝胖常用流派分区应排除他，按用过蓝胖筛选应包含他。
    两侧各有 44 人和 85 人、交集 1 人时，分别单查应为 45 人和 86 人。在两份名单中核对交集玩家的两套场次和三星率，切回交集后应保留原组合。只在一种打法上设置最少有效场数门槛时，也按所选打法的场数筛选。
 7. 让后半榜战报晚到，并让全榜最常同用的两种流派与首批不同。核对首批战报展示时未返回的人仍可从名单找到，新增战报只更新归属与人数，手选组合也能保持。选龙流与天女蓝胖，核对左右各自的专属玩家及交集玩家，每人只出现一次。点人对照两日样本、第三种打法及缺星数。覆盖没有人同用、全员同用、换边、窄屏、展开名单及进入和返回完整战报。
