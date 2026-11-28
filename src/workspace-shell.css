@@ -48,7 +48,8 @@
 .drill-header .legend-player-search { margin-left: auto; }
 .drill-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .close-report { font-size: 21px; line-height: 1; padding-inline: 8px; }
-.drill-layer { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: clamp(14px, 2.4vw, 30px); scrollbar-gutter: stable; }
+.drill-layer { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.drill-content { padding: clamp(14px, 2.4vw, 30px); }
 .report-dialog > .app-feedback { padding-inline: 18px; }
 .village-heading { justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; margin-bottom: 16px; }
 .village-heading h2 { margin: 0; font-size: 25px; overflow-wrap: anywhere; }
@@ -89,7 +90,8 @@
   .workspace-nav button { padding-inline: 9px; }
   .drill-header { gap: 5px; padding-inline: 8px; }
   .drill-current { display: none; }
-  .drill-layer { padding: 12px 8px; scrollbar-gutter: auto; }
+  .drill-layer { scrollbar-gutter: auto; }
+  .drill-content { padding: 12px 8px; }
   .village-tabs { gap: 1px; }
   .village-tabs button { padding-inline: 6px; }
 }

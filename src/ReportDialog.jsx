@@ -44,7 +44,9 @@ export default function ReportDialog({ entries, onBack, onClose, search, feedbac
     </header>
     {feedback}
     {entries.map(entry => <LayerBack.Provider key={entry.id} value={{ id: entry.id, handlers: handlers.current, onBack }}>
-      <div className="drill-layer" hidden={entry.id !== top.id}>{children(entry)}</div>
+      <div className="drill-layer" hidden={entry.id !== top.id}>
+        <div className="drill-content">{children(entry)}</div>
+      </div>
     </LayerBack.Provider>)}
   </dialog>;
 }
