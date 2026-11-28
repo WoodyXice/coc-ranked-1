@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchTemporaryGroupDetails } from "../collector.mjs";
-import { createTemporaryGroupService } from "../desktop/service.mjs";
+import { collectData, collectGroupedPlayer, createTemporaryGroupService } from "../desktop/service.mjs";
 
 const seasonId = Date.parse("2026-11-23T05:00:00Z") / 1000;
 const now = new Date("2026-11-26T05:00:00Z");
@@ -72,6 +72,60 @@ test("missing member ledgers keep official totals and recover only matching arch
   const restored = await fetchTemporaryGroupDetails({ ...scope, token }, { ...options, snapshots });
   assert.deepEqual([restored.rows[0].attackTrophies, restored.rows[0].defenseTrophies, restored.rows[0].trophies], [40, null, 68]);
   assert.equal(restored.attacks.filter((r) => r.playerTag === "#FIRST").length, 1);
+  assert.deepEqual(board.groupBattles["#FIRST"].attacks, []);
+  assert.deepEqual(restored.groupBattles["#FIRST"].attacks.map(r => r.id), ["saved"]);
+  assert.deepEqual(restored.groupBattles["#FIRST"].defenses, []);
+});
+
+test("saved and temporary member records show both perspectives using the same group's captured ledgers", async () => {
+  const fight = battle(3, 100, 40);
+  const roster = [
+    { ...member("#FIRST", 40, 1), playerName: "Attacker", defenseWinCount: 0 },
+    // Two official defenses, but the API returned only one.
+    { ...member(scope.playerTag, 5, 2), playerName: "Defender", attackWinCount: 0 },
+  ];
+  const calls = [];
+  const options = { now, requestIntervalMs: 0, fetchImpl: async (address) => {
+    const url = new URL(address);
+    const path = decodeURIComponent(url.pathname);
+    calls.push(path);
+    if (path.endsWith("/battlelog")) return Response.json({ items: [] });
+    if (path === "/v1/players/#SECOND") return Response.json({
+      name: "Defender", currentLeagueGroupTag: scope.groupTag, currentLeagueSeasonId: seasonId,
+      leagueTier: { id: 105000035, name: "Legend League II", iconUrls: { small: "https://api-assets.clashofclans.com/leagues/72/fixture.png" } },
+    });
+    assert.equal(path, `/v1/leaguegroup/${scope.groupTag}/${seasonId}`);
+    const attacker = url.searchParams.get("playerTag") === "#FIRST";
+    return Response.json({ members: roster,
+      attackLogs: attacker ? [{ ...fight, armyShareCode: "", opponentPlayerTag: scope.playerTag, opponentName: "Defender" },
+        { ...fight, creationTime: "20261123T045959.000Z" }] : [],
+      defenseLogs: attacker ? [] : [{ ...fight, battleTime: null, trophies: 0, opponentPlayerTag: "#FIRST", opponentName: "Attacker" }],
+    });
+  } };
+  const { raw } = await collectData({ playerTag: scope.playerTag, token }, options);
+  assert.equal(calls.length, 1 + roster.length);
+  calls.length = 0;
+  const temporary = createTemporaryGroupService({ now: () => now, collect: (input) => fetchTemporaryGroupDetails(input, options) });
+  temporary.remember({ battleViews: { playerTag: scope.playerTag }, weeklyLeaderboard: { ...scope, rows: raw.standings } });
+  const board = await temporary.fetch(scope, token);
+  assert.equal(calls.length, 1 + roster.length);
+  for (const group of [raw.groupBattles, board.groupBattles]) {
+    const { attacks } = group["#FIRST"], { defenses } = group[scope.playerTag];
+    assert.deepEqual(group["#FIRST"].defenses, []);
+    assert.deepEqual(group[scope.playerTag].attacks, []);
+    assert.deepEqual(attacks.map(r => [r.opponentTag, r.trophyDelta, r.durationSeconds, r.strategy]), [[scope.playerTag, 40, 106, "龙流"]]);
+    assert.deepEqual(defenses.map(r => [r.opponentTag, r.trophyDelta, r.durationSeconds, r.strategy]), [["#FIRST", 0, 106, "龙流"]]);
+    assert.deepEqual(attacks[0].army, defenses[0].army);
+  }
+  let archiveReads = 0;
+  const snapshots = { read() { archiveReads++; return { attacks: [], defenses: [] }; } };
+  for (const playerTag of ["#FIRST", scope.playerTag]) {
+    const detail = await collectGroupedPlayer({ raw, playerTag, snapshots, fetchedAt: now.toISOString() });
+    for (const direction of ["attacks", "defenses"]) assert.deepEqual(detail.battleViews[direction], raw.groupBattles[playerTag][direction]);
+    assert.equal(detail.battleViews.defenseTrophyMode, "earned");
+  }
+  assert.equal(archiveReads, 0);
+  assert.equal(board.rows.find(r => r.playerTag === scope.playerTag).defenseCount, 2);
 });
 
 test("expansion rejects changed week, season, group, or selected membership before reading the rest of the roster", async () => {

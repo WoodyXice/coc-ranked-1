@@ -190,7 +190,7 @@ function MyResult({ results }) {
 }
 
 export default function Standings({ rows, battleViews, groupTag, week, leagueTier, isSample,
-  attacks = emptyAttacks, classifiedAttacks = emptyAttacks, onOpenLegend, onLookupPlayer, focus = null,
+  attacks = emptyAttacks, classifiedAttacks = emptyAttacks, onOpenLegend, onLookupPlayer, onOpenRecords, focus = null,
   showOwnResults = true, requireFullDefenseRanks = false }) {
   const [sort, setSort] = useState(initialSort);
   const [openPanel, setOpenPanel] = useState(null);
@@ -208,7 +208,7 @@ export default function Standings({ rows, battleViews, groupTag, week, leagueTie
 
   useLayoutEffect(() => {
     const section = sectionRef.current;
-    const update = (width) => setCompact(width < compactWidth);
+    const update = (width) => { if (width > 0) setCompact(width < compactWidth); };
     update(section.clientWidth);
     const observer = new ResizeObserver(([entry]) => update(entry.contentRect.width));
     observer.observe(section);
@@ -226,6 +226,7 @@ export default function Standings({ rows, battleViews, groupTag, week, leagueTie
   }, [focus, panelPrefix]);
   const attackHistory = useMemo(() => {
     const grouped = new Map();
+    if (onOpenRecords) return grouped;
     const labels = new Map(classifiedAttacks.map(({ id, strategy }) => [id, strategy]));
     for (const battle of attacks) {
       if (!battle.playerTag || !hasLineup(battle.army)) continue;
@@ -236,7 +237,7 @@ export default function Standings({ rows, battleViews, groupTag, week, leagueTie
       history.sort((a, b) => (b.battleTimestamp || b.timestamp || "").localeCompare(a.battleTimestamp || a.timestamp || ""));
     }
     return grouped;
-  }, [attacks, classifiedAttacks]);
+  }, [attacks, classifiedAttacks, onOpenRecords]);
   const scoreColumns = [
     { key: "attackCount", label: "进攻进度", className: coreClass.progress, title: "可进攻场次 / 已完成进攻场次，按已完成场次排序" },
     { key: "attackTrophies", label: "进攻得杯", className: coreClass.attack },
@@ -300,6 +301,15 @@ export default function Standings({ rows, battleViews, groupTag, week, leagueTie
               const panelId = `${panelPrefix}-${row.playerTag.replace(/^#/, "")}`;
               const name = row.playerName || row.playerTag;
               const lookupName = name === row.playerTag ? name : `${name} ${row.playerTag}`;
+              const openPlayer = onOpenRecords || onLookupPlayer;
+              function detailValue(column) {
+                if (column.key === "defenseCount" && onOpenRecords && Number.isFinite(row.defenseCount)) {
+                  return <button type="button" className="battle-opponent-lookup standings-defense-lookup"
+                    aria-label={`查看 ${lookupName} 的防守记录`} title={`查看 ${name} 的防守记录`}
+                    onClick={() => onOpenRecords(row.playerTag, "defenses")}>{scoreText(row.defenseCount)}</button>;
+                }
+                return column.value(row);
+              }
               const results = mine?.get(row.playerTag) ?? [];
               const myResult = selected === row.playerTag ? "本人" : results.length ? <MyResult results={results} /> : "—";
               const topHit = showMyResult && results.length > 0 && row.defenseRank !== null && row.defenseRank <= DEFENSE_TOP_N;
@@ -310,9 +320,9 @@ export default function Standings({ rows, battleViews, groupTag, week, leagueTie
                   <tr className={rowClass || undefined} id={`${panelPrefix}-row-${row.playerTag.replace(/^#/, "")}`}>
                     <td className={coreClass.rank}>{scoreText(row.rank)}</td>
                     <th scope="row" className={coreClass.player}>
-                      {row.playerTag && onLookupPlayer ? <button type="button" className="standings-player-name battle-opponent-lookup"
-                        aria-label={`查看 ${lookupName} 的攻防战报`} title={name}
-                        onClick={() => onLookupPlayer(row.playerTag)}>{name}</button>
+                      {row.playerTag && openPlayer ? <button type="button" className="standings-player-name battle-opponent-lookup"
+                        aria-label={`查看 ${lookupName} 的${onOpenRecords ? "进攻记录" : "攻防战报"}`} title={name}
+                        onClick={() => openPlayer(row.playerTag)}>{name}</button>
                         : <span className="standings-player-name" title={name}>{name}</span>}
                       {row.playerName && <small>{row.playerTag}</small>}
                       {(compact || history.length > 0) && <div className="standings-row-actions">
@@ -331,13 +341,13 @@ export default function Standings({ rows, battleViews, groupTag, week, leagueTie
                     <td className={`total-trophies ${coreClass.total}`}><Trophy value={row.trophies} change={lost} /></td>
                     {showDefenseRank && <td className={coreClass.defenseRank}>{row.defenseRank ? `第 ${row.defenseRank} 名` : "—"}</td>}
                     {showMyResult && !compact && <td className="standings-extra my-result-cell">{myResult}</td>}
-                    {!compact && detailColumns.map((column) => <td key={column.key} className="standings-extra">{column.value(row)}</td>)}
+                    {!compact && detailColumns.map((column) => <td key={column.key} className="standings-extra">{detailValue(column)}</td>)}
                   </tr>
                   {(detailsExpanded || lineupExpanded) && <tr className={detailsExpanded ? "army-expanded-row standings-detail-row" : "army-expanded-row"}><td colSpan={visibleCount} id={panelId}>
                     {detailsExpanded ? <section className="standings-detail-panel" aria-label={`${name} 数据详情`}>
                       <dl className="standings-detail-stats">
                         {showOwnResults && (showDefenseRank || results.length > 0) && <div><dt>我打过</dt><dd>{myResult}</dd></div>}
-                        {detailColumns.map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{column.value(row)}</dd></div>)}
+                        {detailColumns.map((column) => <div key={column.key}><dt>{column.label}</dt><dd>{detailValue(column)}</dd></div>)}
                       </dl>
                     </section> : <ArmyHistory history={history} player={row}
                       focusEquipment={focus?.playerTag === row.playerTag ? focus.equipment : null} />}

@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { gzipSync, gunzipSync } from "node:zlib";
 import { mergePlayerHistory, playerHistoryWithWeeklyBoards } from "../collector.mjs";
 import { previousLegendDayStart } from "../insights.mjs";
 import { migrations as defaultMigrations } from "./migrations.mjs";
@@ -103,12 +104,28 @@ function createReportStore(db) {
   const select = db.prepare("SELECT fetched_at, data FROM reports WHERE player_tag = ?");
   return {
     save(playerTag, raw, fetchedAt = new Date().toISOString()) {
-      upsert.run(playerTag, fetchedAt, JSON.stringify(raw));
+      // Group members often share the same lineups across thousands of battles.
+      // Keep the existing report fields readable by earlier app versions.
+      const { groupBattles, ...report } = raw;
+      if (groupBattles) {
+        report.groupBattlesGzip = gzipSync(JSON.stringify(groupBattles), { level: 1 }).toString("base64");
+      }
+      upsert.run(playerTag, fetchedAt, JSON.stringify(groupBattles ? report : raw));
       return fetchedAt;
     },
     load(playerTag) {
       const row = select.get(playerTag);
-      return row ? { fetchedAt: row.fetched_at, raw: JSON.parse(row.data) } : null;
+      if (!row) return null;
+      const raw = JSON.parse(row.data);
+      if (typeof raw.groupBattlesGzip === "string") {
+        try {
+          raw.groupBattles = JSON.parse(gunzipSync(Buffer.from(raw.groupBattlesGzip, "base64")).toString("utf8"));
+        } catch {
+          console.warn("组员记录缓存无法读取，可更新本周排位重新获取。");
+        }
+        delete raw.groupBattlesGzip;
+      }
+      return { fetchedAt: row.fetched_at, raw };
     },
   };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import BattleLog from "./BattleLog.jsx";
+import BattleLog, { BattleDirections, battleDirections as directions } from "./BattleLog.jsx";
+import GroupPlayer, { useGroupRecordNavigation } from "./GroupPlayer.jsx";
 import PlayerStrategyStats from "./PlayerStrategyStats.jsx";
 import GroupReport from "./GroupReport.jsx";
 import EquipmentFilter from "./EquipmentFilter.jsx";
@@ -8,8 +9,6 @@ import { weeklyStanding } from "./weekly-standing.mjs";
 import Standings, { LeagueBadge, scoreText, Trophy } from "./Standings.jsx";
 import "./temporary-player.css";
 
-const directions = { attacks: "进攻", defenses: "防守" };
-const dailyLimit = 8;
 const dayResetOffset = 5 * 60 * 60 * 1000;
 const legendOneTierId = 105000036;
 const groupLoadMessages = {
@@ -60,7 +59,7 @@ function PlayerProfile({ result, onOpenLegend, onLookupPlayer, details, onGroupD
   const [rankingOpen, setRankingOpen] = useState(false);
   const [detailStatus, setDetailStatus] = useState("idle");
   const [groupView, setGroupView] = useState("standings");
-  const [equipmentFocus, setEquipmentFocus] = useState(null);
+  const records = useGroupRecordNavigation(groupView, setGroupView, rankingOpen);
   const rankingId = useId();
   const legend = isLegendReport(result);
   const board = details ?? weeklyLeaderboard;
@@ -91,6 +90,12 @@ function PlayerProfile({ result, onOpenLegend, onLookupPlayer, details, onGroupD
   function toggleRanking() {
     if (!rankingOpen && detailStatus === "idle") void loadGroupDetails();
     setRankingOpen(!rankingOpen);
+  }
+  function openGroupProfile(tag) {
+    onLookupPlayer(tag, undefined, {
+      groupTag: board.groupTag, week: board.week, seasonId: board.seasonId,
+      row: board.rows.find(player => player.playerTag === tag),
+    });
   }
   return (
     <>
@@ -124,52 +129,31 @@ function PlayerProfile({ result, onOpenLegend, onLookupPlayer, details, onGroupD
       {hasWeeklyRanking && <div id={rankingId} className="temporary-weekly-ranking" hidden={!rankingOpen}>
         {rankingOpen && <>
           <div className="metric-control group-view-tabs" role="group" aria-label="本周小组战报">
-            {Object.entries({ standings: "小组排名", equipment: "装备筛选", meta: "小组流派" }).map(([id, label]) =>
+            {Object.entries({ standings: "小组排名", records: "玩家记录", equipment: "装备筛选", meta: "小组流派" }).map(([id, label]) =>
               <button key={id} type="button" aria-pressed={groupView === id}
-                onClick={() => { setGroupView(id); setEquipmentFocus(null); }}>{label}</button>)}
+                onClick={() => records.selectView(id)}>{label}</button>)}
           </div>
           {groupLoadMessages[detailStatus] && <div className="temporary-ranking-controls">
             <span role="status">{groupLoadMessages[detailStatus]}</span>
             {(detailStatus === "error" || detailStatus === "partial") &&
               <button type="button" onClick={() => { void loadGroupDetails(true); }}>重新加载组员战报</button>}
           </div>}
-          {groupView === "standings" && <Standings rows={board.rows} battleViews={board.battleViews ?? { playerTag: battleViews.playerTag }}
+          {records.keep("standings") && <div hidden={groupView !== "standings"}><Standings rows={board.rows} battleViews={board.battleViews ?? { playerTag: battleViews.playerTag }}
             leagueTier={board.leagueTier ?? leagueTier} groupTag={board.groupTag} week={board.week}
-            attacks={board.attacks} onLookupPlayer={onLookupPlayer && (tag => onLookupPlayer(tag, undefined, {
-              groupTag: board.groupTag, week: board.week, seasonId: board.seasonId,
-              row: board.rows.find(player => player.playerTag === tag),
-            }))} focus={equipmentFocus}
-            showOwnResults={false} requireFullDefenseRanks />}
-          {groupView === "equipment" && details && <EquipmentFilter attacks={details.attacks} standings={details.rows}
-            groupTag={details.groupTag} week={details.week} onOpenPlayer={(playerTag, equipment) => {
-              setEquipmentFocus({ playerTag, equipment });
-              setGroupView("standings");
-            }} />}
+            attacks={board.attacks} onOpenRecords={records.openRecords}
+            showOwnResults={false} requireFullDefenseRanks /></div>}
+          {groupView === "records" && <GroupPlayer standings={board.rows} groupBattles={details?.groupBattles}
+            battleViews={board.battleViews ?? { playerTag: battleViews.playerTag }} focus={records.focus}
+            onReturn={records.returnToList} onLookupPlayer={onLookupPlayer} onOpenProfile={onLookupPlayer ? openGroupProfile : undefined}
+            missingRecords={detailStatus === "loading" ? null : "暂未取得该组员的逐场明细。"} />}
+          {records.keep("equipment") && details && <div hidden={groupView !== "equipment"}><EquipmentFilter attacks={details.attacks} standings={details.rows}
+            groupTag={details.groupTag} week={details.week}
+            onOpenPlayer={(playerTag, equipment) => records.openRecords(playerTag, "attacks", equipment)} /></div>}
           {groupView === "meta" && details?.metaReport && <GroupReport report={details.metaReport} battleViews={details.battleViews} />}
           {groupView === "meta" && details && !details.metaReport && <div className="empty-card">暂无小组流派数据</div>}
         </>}
       </div>}
     </>
-  );
-}
-
-export function BattleDirections({ battles, kind, setKind, logId, daily = false, standing }) {
-  return (
-    <div className="metric-control legend-player-directions" role="group" aria-label="对战方向">
-      {Object.entries(directions).map(([direction, label]) => {
-        const count = battles[direction]?.length ?? 0;
-        const groupCount = standing?.[direction === "attacks" ? "attackCount" : "defenseCount"];
-        const total = daily ? `${count === 0 ? "已查到 " : ""}${count}/${dailyLimit}`
-          : standing ? `榜单 ${Number.isFinite(groupCount) ? `${scoreText(groupCount)} 场` : "—"} · 明细 ${scoreText(count)} 场`
-            : `已收录 ${count} 场`;
-        return (
-          <button key={direction} type="button" aria-pressed={kind === direction} aria-controls={logId}
-            onClick={() => setKind(direction)}>
-            {label} <span>{total}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }
 

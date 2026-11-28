@@ -2,11 +2,12 @@ import { useId, useRef, useState } from "react";
 import { toBlob } from "html-to-image";
 import BattleLog from "./BattleLog.jsx";
 import EquipmentFilter from "./EquipmentFilter.jsx";
+import GroupPlayer, { useGroupRecordNavigation } from "./GroupPlayer.jsx";
 import GroupReport from "./GroupReport.jsx";
 import PlayerStrategyStats from "./PlayerStrategyStats.jsx";
 import Standings from "./Standings.jsx";
 
-const labels = { meta: "小组流派", standings: "排位排名", equipment: "装备筛选", attacks: "进攻", defenses: "防守" };
+const labels = { meta: "小组流派", standings: "排位排名", records: "玩家记录", equipment: "装备筛选", attacks: "进攻", defenses: "防守" };
 
 export default function VillageReport({ entry, busy, run, onRefresh, onOpenLegend, onLookupPlayer, onManage }) {
   const { payload, name, tag } = entry;
@@ -14,14 +15,16 @@ export default function VillageReport({ entry, busy, run, onRefresh, onOpenLegen
   const battles = raw?.battleViews;
   const personal = !!battles?.personalOnly;
   const [selected, setSelected] = useState(personal ? "attacks" : "meta");
-  const [focus, setFocus] = useState(null);
+  const [legacyFocus, setLegacyFocus] = useState(null);
   const chart = useRef(null);
   const id = useId();
   const tabs = personal ? ["attacks", "defenses"] : Object.keys(labels);
   const tab = tabs.includes(selected) ? selected : tabs[0];
+  const records = useGroupRecordNavigation(tab, setSelected);
   const sample = report?.source === "sample";
   const group = raw?.source === "api" && raw.groupTag && raw.seasonId != null && raw.week && fetchedAt
     ? { reportOwnerTag: tag, groupTag: raw.groupTag, seasonId: raw.seasonId, week: raw.week, fetchedAt } : null;
+  const openProfile = group && onLookupPlayer ? (playerTag) => onLookupPlayer(playerTag, group) : undefined;
 
   async function saveImage() {
     await document.fonts.ready;
@@ -39,8 +42,8 @@ export default function VillageReport({ entry, busy, run, onRefresh, onOpenLegen
   }
 
   function switchTab(next) {
-    setSelected(next);
-    setFocus(null);
+    records.selectView(next);
+    setLegacyFocus(null);
   }
   function keyboard(event) {
     const index = tabs.indexOf(tab);
@@ -72,14 +75,20 @@ export default function VillageReport({ entry, busy, run, onRefresh, onOpenLegen
       </div>
       <div className="village-content" id={id + "panel"} role="tabpanel" aria-labelledby={id + tab}>
         {tab === "meta" && <GroupReport report={report} reportRef={chart} battleViews={battles}/>}
-        {tab === "standings" && <Standings rows={raw?.standings ?? []} battleViews={battles}
+        {records.keep("standings") && <div hidden={tab !== "standings"}><Standings rows={raw?.standings ?? []} battleViews={battles}
           attacks={raw?.attacks ?? report.attacks} classifiedAttacks={report.attacks}
           groupTag={report.groupTag} week={report.week} leagueTier={raw?.leagueTier} isSample={sample}
-          focus={focus} onOpenLegend={onOpenLegend}
-          onLookupPlayer={group ? (playerTag) => onLookupPlayer(playerTag, group) : undefined}/>}
-        {tab === "equipment" && <EquipmentFilter attacks={raw?.attacks ?? []} classifiedAttacks={report.attacks}
+          focus={legacyFocus} onOpenLegend={onOpenLegend} onLookupPlayer={openProfile}
+          onOpenRecords={raw?.groupBattles ? records.openRecords : undefined}/></div>}
+        {tab === "records" && <GroupPlayer standings={raw?.standings ?? []} groupBattles={raw?.groupBattles}
+          battleViews={battles} isSample={sample} focus={records.focus} onReturn={records.returnToList}
+          onOpenProfile={openProfile} onLookupPlayer={onRefresh ? onLookupPlayer : undefined}/>}
+        {records.keep("equipment") && <div hidden={tab !== "equipment"}><EquipmentFilter attacks={raw?.attacks ?? []} classifiedAttacks={report.attacks}
           standings={raw?.standings ?? []} groupTag={report.groupTag} week={report.week} isSample={sample}
-          personalOnly={personal} onOpenPlayer={(playerTag, equipment) => {setFocus({ playerTag, equipment }); setSelected("standings");}}/>}
+          personalOnly={personal} onOpenPlayer={(playerTag, equipment) => {
+            if (raw?.groupBattles) records.openRecords(playerTag, "attacks", equipment);
+            else { setLegacyFocus({ playerTag, equipment }); records.selectView("standings"); }
+          }}/></div>}
         {tab === "attacks" && battles?.attacks?.length > 0 && <PlayerStrategyStats
           ranges={[{ key: "week", label: "本周", attacks: battles.attacks }]} />}
         {(tab === "attacks" || tab === "defenses") && <BattleLog key={tab} kind={tab} battleViews={battles}

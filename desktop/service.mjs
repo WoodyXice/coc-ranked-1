@@ -49,18 +49,12 @@ function classifyBattleViews(battleViews) {
   };
 }
 
-// Classify every member's attacks and defenses in one pass, then put each row back in place.
-function classifyGroupBattles(groupBattles) {
-  const entries = Object.entries(groupBattles);
-  const flat = entries.flatMap(([, battles]) => [...(battles.attacks ?? []), ...(battles.defenses ?? [])]);
-  const labelled = withStrategies(flat);
-  let offset = 0;
-  const take = (count) => labelled.slice(offset, offset += count);
-  return Object.fromEntries(entries.map(([tag, battles]) => [tag, {
-    ...battles,
-    attacks: take(battles.attacks?.length ?? 0),
-    defenses: take(battles.defenses?.length ?? 0),
-  }]));
+function classifyGroupBattles(groupBattles, ownViews) {
+  return Object.fromEntries(Object.entries(groupBattles).map(([tag, battles]) => [
+    tag, ownViews?.playerTag === tag
+      ? { ...battles, attacks: ownViews.attacks, defenses: ownViews.defenses }
+      : classifyBattleViews(battles),
+  ]));
 }
 
 export function createLegendMetricsCollector(token) {
@@ -73,7 +67,7 @@ export function createLegendMetricsCollector(token) {
 
 function buildReport(raw) {
   let classified = raw.battleViews ? { ...raw, battleViews: classifyBattleViews(raw.battleViews) } : raw;
-  if (raw.groupBattles) classified = { ...classified, groupBattles: classifyGroupBattles(raw.groupBattles) };
+  if (raw.groupBattles) classified = { ...classified, groupBattles: classifyGroupBattles(raw.groupBattles, classified.battleViews) };
   return { raw: classified, report: getReport(classified) };
 }
 
@@ -171,7 +165,8 @@ export function createTemporaryGroupService({ snapshots, now = () => new Date(),
         });
         // Send the classified lineups once; the chart only needs the group aggregates.
         const metaReport = { source: "api", groupTag: scope.groupTag, week: scope.week, rows, total, notes, telemetry };
-        entry.board = { ...board, attacks, metaReport };
+        entry.board = { ...board, attacks, metaReport,
+          ...(board.groupBattles && { groupBattles: classifyGroupBattles(board.groupBattles) }) };
         entry.loadedAt = now().getTime();
       }).finally(() => { entry.pending = null; });
     }
@@ -237,7 +232,7 @@ export function sampleReport() {
         rank: 1, playerTag: "#DEMO2", playerName: "演示对手 A",
         attackCount: 3, defenseCount: 2, attackStars: 7, defenseStars: 3,
         attackDestruction: 92, defenseDestruction: 70,
-        attackTrophies: 98, defenseTrophies: 43, trophies: 141,
+        attackTrophies: 96, defenseTrophies: 36, trophies: 132,
       },
       standing,
     ],
@@ -253,7 +248,7 @@ export function sampleReport() {
           stars: 2, destruction: 91, trophies: 29, trophyDelta: 29, armyShareCode: "u12x132", armySource: "attack", strategy: "巨矛投手" },
       ]),
       defenses: withStrategies([
-        { id: "sample-d1", timestamp: "2026-11-24T14:10:00Z", durationSeconds: 163, opponentTag: "#DEMO4", opponentName: "演示对手 C",
+        { id: "sample-d1", timestamp: "2026-11-24T14:10:00Z", durationSeconds: 163, opponentTag: "#DEMO2", opponentName: "演示对手 A",
           stars: 2, destruction: 82, trophies: 14, trophyDelta: 14, armyShareCode: "h2p4e4_22i1x52-4x5d1x70u2x205-3x5s2x2-3x5", armySource: "defense", strategy: "龙流" },
         { id: "sample-d2", timestamp: "2026-11-24T10:42:00Z", opponentTag: "#DEMO5", opponentName: "演示对手 D",
           stars: 3, destruction: 100, trophies: 0, trophyDelta: 0, armyShareCode: "", armySource: "" },
@@ -264,14 +259,8 @@ export function sampleReport() {
     [playerTag]: { playerName: "演示村庄", attacks: raw.battleViews.attacks, defenses: raw.battleViews.defenses },
     "#DEMO2": {
       playerName: "演示对手 A",
-      attacks: withStrategies([
-        { id: "sample-b1", timestamp: "2026-11-24T13:05:00Z", durationSeconds: 151, opponentTag: playerTag, opponentName: "演示村庄",
-          stars: 2, destruction: 88, trophies: 33, trophyDelta: 33, armyShareCode: "u12x132", armySource: "attack" },
-      ]),
-      defenses: withStrategies([
-        { id: "sample-a1", timestamp: "2026-11-24T12:46:00Z", durationSeconds: 148, opponentTag: playerTag, opponentName: "演示村庄",
-          stars: 3, destruction: 100, trophies: 40, trophyDelta: 40, armyShareCode: "h1p4e15_39i1x52-4x5d1x70u4x80-5x7s2x2-3x35", armySource: "attack" },
-      ]),
+      attacks: [{ ...raw.battleViews.defenses[0], opponentTag: playerTag, opponentName: "演示村庄", trophies: 26, trophyDelta: 26 }],
+      defenses: [{ ...raw.battleViews.attacks[0], opponentTag: playerTag, opponentName: "演示村庄", trophies: 0, trophyDelta: 0 }],
     },
   };
   return { raw, report: getReport(raw) };

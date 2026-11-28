@@ -735,6 +735,12 @@ function reuseGroupBattleDetails(battles, groupAttacks, window = matchWindow) {
   }
 }
 
+function shareGroupBattleDetails(attacks, defenses) {
+  // Only timing and lineup cross sides. Trophy values remain with their own ledger.
+  reuseGroupBattleDetails(attacks, defenses);
+  reuseGroupBattleDetails(defenses, attacks);
+}
+
 const trophySourceRank = { calculated: 1, api: 2, group: 3 };
 
 function trophyEvidence(battle) {
@@ -818,8 +824,13 @@ async function mergeSnapshot(snapshots, league, current, currentDefenses) {
       throw clientError(500, '无法读取此小组的本地抓取记录。');
     }
 
-    const { rows: attacks, restored: restoredAttacks } = mergeBattles(current, cached.attacks);
-    const { rows: defenses } = mergeBattles(currentDefenses, cached.defenses);
+    const weekStart = Date.parse(`${league.week}T05:00:00Z`);
+    const inWeek = (row) => {
+      const time = timestamp(row.timestamp);
+      return time >= weekStart && time < weekStart + 7 * day && (!row.battleType || battleMode(row.battleType) === 'RANKED');
+    };
+    const { rows: attacks, restored: restoredAttacks } = mergeBattles(current, cached.attacks.filter(inWeek));
+    const { rows: defenses } = mergeBattles(currentDefenses, cached.defenses.filter(inWeek));
     try {
       await snapshots.write(league, attacks, defenses);
     } catch {
@@ -873,19 +884,24 @@ function battleRows(battles, isDefense) {
     : projectBattle(battle, false, battle.opponentTag, battle.opponentName));
 }
 
-function buildBattleViews(member, playerAttacks, playerDefenses, attackTelemetry, defenseTelemetry) {
-  const attacks = battleRows(playerAttacks, false);
-  const defenses = battleRows(playerDefenses, true);
+function memberBattles(member, attackRows, defenseRows) {
+  return { playerName: member.playerName, attacks: battleRows(attackRows, false), defenses: battleRows(defenseRows, true) };
+}
+
+function memberViews(playerTag, battles, attackTelemetry, defenseTelemetry) {
+  const { attacks, defenses } = battles;
   return {
-    playerTag: member.playerTag,
-    playerName: member.playerName,
-    attacks,
-    defenses,
+    playerTag,
+    ...battles,
     telemetry: {
       attacks: { ...attackTelemetry, recorded: attacks.length, withArmy: attacks.filter((row) => row.armyShareCode).length },
       defenses: { ...defenseTelemetry, recorded: defenses.length, withArmy: defenses.filter((row) => row.armyShareCode).length },
     },
   };
+}
+
+function buildBattleViews(member, playerAttacks, playerDefenses, attackTelemetry, defenseTelemetry) {
+  return memberViews(member.playerTag, memberBattles(member, playerAttacks, playerDefenses), attackTelemetry, defenseTelemetry);
 }
 
 function capturedGroupRows(rows, ownerField, memberTag, start, end) {
@@ -935,17 +951,35 @@ export async function buildGroupedPlayerReport({ raw, snapshots, playerTag: rawT
     : null;
   if (!standing) return null;
 
+  const member = { playerTag, playerName: standing.playerName || playerTag };
+  const captured = raw.groupBattles?.[playerTag];
+  // A member's logs belong to the same immutable capture as its standing.
+  // Older reports predate groupBattles and still need the season archive.
+  const battleViews = Array.isArray(captured?.attacks) && Array.isArray(captured.defenses)
+    ? memberViews(playerTag, captured, { expected: standing.attackCount }, { expected: standing.defenseCount })
+    : await legacyMemberViews(raw, snapshots, { groupTag, seasonId, week }, member, standing, start, end);
+  return {
+    battleViews: { ...battleViews, standing, defenseTrophyMode: 'earned' },
+    profile: { ...member, townHallLevel: null, trophies: null, clanName: '', clanTag: '', currentGroupTag: groupTag },
+    leagueTier: raw.leagueTier ?? null,
+    weekStart: week,
+    period: 'week',
+    fetchedAt,
+    groupReport: { groupTag, week },
+  };
+}
+
+async function legacyMemberViews(raw, snapshots, league, member, standing, start, end) {
+  const { playerTag } = member;
   let snapshot;
   let snapshotUnavailable = false;
   if (snapshots) {
     try {
-      snapshot = await snapshots.read({ groupTag, seasonId, week });
+      snapshot = await snapshots.read(league);
     } catch {
       snapshotUnavailable = true;
     }
   }
-  const playerName = standing.playerName || playerTag;
-  const member = { playerTag, playerName };
   const expectedAttacks = nonnegativeInteger(standing.attackCount);
   const expectedDefenses = nonnegativeInteger(standing.defenseCount);
   const ownAttacks = storedMemberRows(raw.battleViews, member, false, start, end);
@@ -968,20 +1002,11 @@ export async function buildGroupedPlayerReport({ raw, snapshots, playerTag: rawT
   reuseGroupBattleDetails(defenses, archivedDefenses, 500);
   const opposingAttacks = capturedGroupRows(raw.attacks, 'opponentTag', playerTag, start, defenseEnd);
   reuseGroupBattleDetails(defenses, opposingAttacks, 500);
-  const battleViews = buildBattleViews(
+  return buildBattleViews(
     member, attacks, defenses,
     { expected: expectedAttacks, logFailures: Number(snapshotUnavailable && !Array.isArray(raw.attacks)) },
     { expected: expectedDefenses, logFailures: Number(snapshotUnavailable) },
   );
-  return {
-    battleViews: { ...battleViews, standing, defenseTrophyMode: 'earned' },
-    profile: { ...member, townHallLevel: null, trophies: null, clanName: '', clanTag: '', currentGroupTag: groupTag },
-    leagueTier: raw.leagueTier ?? null,
-    weekStart: week,
-    period: 'week',
-    fetchedAt,
-    groupReport: { groupTag, week },
-  };
 }
 
 function recentPlayerBattles(logs, member, { start = -Infinity, end = Infinity, battleType } = {}) {
@@ -1097,22 +1122,25 @@ export async function fetchRankedReport({
   const members = groupMembers(group);
   const leagueTier = groupLeagueTier(request, player, playerTag, league);
 
-  const { groupLedgers, malformedAttacks, groupLogFailures } = await collectGroupLedgers(members, playerTag, group, scoped);
+  const weekStart = Date.parse(`${league.week}T05:00:00Z`);
+  const readLedger = (logs, member, defense) => readWeeklyLedger(logs, member, defense, weekStart, weekStart + 7 * day);
+  const { groupLedgers, malformedAttacks, groupLogFailures } = await collectGroupLedgers(members, playerTag, group, scoped, readLedger);
 
   const selectedMember = members.find((member) => member.playerTag === playerTag)
     ?? { playerTag, playerName: player.name ?? playerTag };
   const selectedLedger = groupLedgers.get(playerTag);
   const selectedAttackLog = includeBattleViews
-    ? selectedLedger?.attacks ?? readGroupBattles(group.attackLogs, selectedMember)
+    ? selectedLedger?.attacks ?? readLedger(group.attackLogs, selectedMember)
     : null;
   const selectedDefenseLog = includeBattleViews
-    ? selectedLedger?.defenses ?? readGroupBattles(group.defenseLogs, selectedMember, true)
+    ? selectedLedger?.defenses ?? readLedger(group.defenseLogs, selectedMember, true)
     : null;
   const current = [...groupLedgers.values()].flatMap(({ attacks }) => attacks.rows);
   const groupDefenses = [...groupLedgers.values()].flatMap(({ defenses }) => defenses.rows);
   const currentDefenses = selectedDefenseLog && !selectedLedger
     ? [...groupDefenses, ...selectedDefenseLog.rows]
     : groupDefenses;
+  shareGroupBattleDetails(current, currentDefenses);
 
   // Match both sides of group attacks and of the selected player's defenses.
   // For other members' defense timing, use their own recent logs and logs
@@ -1132,9 +1160,9 @@ export async function fetchRankedReport({
     if (result.value) indexBattleViews(result.value, participants[index], views);
   }
   joinBattleDetails(current, views);
-  reuseGroupBattleDetails(currentDefenses, current);
   joinBattleDetails(currentDefenses, views);
   const { attacks: merged, defenses, restoredAttacks } = await mergeSnapshot(snapshots, league, current, currentDefenses);
+  shareGroupBattleDetails(merged, defenses);
   const attacksByMember = groupByOwner(merged, 'playerTag');
   const defensesByMember = groupByOwner(defenses, 'opponentTag');
   const standings = members.map((member) => {
@@ -1161,7 +1189,6 @@ export async function fetchRankedReport({
     joinBattleDetails(selectedAttacks, views);
     const playerAttacks = mergeBattles(selectedAttacks, attacksByMember.get(playerTag) ?? []).rows;
     const playerDefenses = defensesByMember.get(playerTag) ?? [];
-    reuseGroupBattleDetails(playerDefenses, merged);
     battleViews = buildBattleViews(
       selectedMember, playerAttacks, playerDefenses,
       {
@@ -1182,16 +1209,10 @@ export async function fetchRankedReport({
   // Every member's weekly attacks and defenses, in the same row shape as battleViews.
   const groupBattles = {};
   for (const member of members) {
-    const memberDefenses = defensesByMember.get(member.playerTag) ?? [];
-    reuseGroupBattleDetails(memberDefenses, merged);
-    groupBattles[member.playerTag] = {
-      playerName: member.playerName,
-      attacks: battleRows(attacksByMember.get(member.playerTag) ?? [], false),
-      defenses: battleRows(memberDefenses, true),
-    };
-  }
-  if (battleViews && groupBattles[playerTag]) {
-    groupBattles[playerTag] = { ...groupBattles[playerTag], attacks: battleViews.attacks, defenses: battleViews.defenses };
+    const tag = member.playerTag;
+    groupBattles[tag] = battleViews?.playerTag === tag
+      ? { playerName: member.playerName, attacks: battleViews.attacks, defenses: battleViews.defenses }
+      : memberBattles(member, attacksByMember.get(tag) ?? [], defensesByMember.get(tag) ?? []);
   }
   return {
     ...league,
@@ -1571,19 +1592,26 @@ export async function fetchTemporaryGroupDetails(
   }
   const cachedAttacks = groupByOwner(cached?.attacks ?? [], 'playerTag');
   const cachedDefenses = groupByOwner(cached?.defenses ?? [], 'opponentTag');
-  const attacks = [];
-  const rows = members.map((member) => {
+  for (const member of members) {
     const tag = member.playerTag;
     const ledgers = groupLedgers.get(tag);
-    const attack = supplementWeeklyLedger(ledgers.attacks, cachedAttacks.get(tag), 'playerTag', tag, memberAttackCount(member), start, end);
-    const defense = supplementWeeklyLedger(ledgers.defenses, cachedDefenses.get(tag), 'opponentTag', tag, memberDefenseCount(member), start, end);
-    attacks.push(...attack.rows);
+    ledgers.attacks = supplementWeeklyLedger(ledgers.attacks, cachedAttacks.get(tag), 'playerTag', tag, memberAttackCount(member), start, end);
+    ledgers.defenses = supplementWeeklyLedger(ledgers.defenses, cachedDefenses.get(tag), 'opponentTag', tag, memberDefenseCount(member), start, end);
+  }
+  const attacks = [...groupLedgers.values()].flatMap(ledger => ledger.attacks.rows);
+  const defenses = [...groupLedgers.values()].flatMap(ledger => ledger.defenses.rows);
+  shareGroupBattleDetails(attacks, defenses);
+  const groupBattles = {};
+  const rows = members.map((member) => {
+    const { attacks: attack, defenses: defense } = groupLedgers.get(member.playerTag);
+    groupBattles[member.playerTag] = memberBattles(member, attack.rows, defense.rows);
     return temporaryStanding(member, attack, defense);
   });
   return {
     ...league,
     rows,
     attacks: attacks.sort(newestFirst),
+    groupBattles,
     leagueTier: leagueTierInfo(player.leagueTier),
     partial: groupLogFailures > 0 || rows.some((row) => row.attackTrophies === null || row.defenseTrophies === null),
   };

@@ -6,6 +6,29 @@ import { DEFENSE_TOP_N, defenseRanks } from "../insights.mjs";
 
 const formatNumber = new Intl.NumberFormat("zh-CN");
 
+export const battleDirections = { attacks: "进攻", defenses: "防守" };
+const dailyLimit = 8;
+
+export function BattleDirections({ battles, kind, setKind, logId, daily = false, standing }) {
+  return (
+    <div className="metric-control legend-player-directions" role="group" aria-label="对战方向">
+      {Object.entries(battleDirections).map(([direction, label]) => {
+        const count = battles[direction]?.length ?? 0;
+        const groupCount = standing?.[direction === "attacks" ? "attackCount" : "defenseCount"];
+        const total = daily ? `${count === 0 ? "已查到 " : ""}${count}/${dailyLimit}`
+          : standing ? `榜单 ${Number.isFinite(groupCount) ? `${formatNumber.format(groupCount)} 场` : "—"} · 明细 ${formatNumber.format(count)} 场`
+            : `已收录 ${count} 场`;
+        return (
+          <button key={direction} type="button" aria-pressed={kind === direction} aria-controls={logId}
+            onClick={() => setKind(direction)}>
+            {label} <span>{total}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function battleTrophy(row, lost) {
   if (Number.isFinite(row.trophyDelta)) return row.trophyDelta;
   if (!Number.isFinite(row.trophies)) return null;

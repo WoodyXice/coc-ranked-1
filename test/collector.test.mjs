@@ -396,5 +396,6 @@ test("Legend I can show a badge without assigning a weekly attack limit", async 
     id: 105000036, name: "传奇 I", iconUrl: officialIconSmall, attackLimit: null,
   });
   assert.equal(result.battleViews.personalOnly, true);
-  assert.deepEqual(result.standings, []);  assert.equal(result.groupBattles, undefined);
+  assert.deepEqual(result.standings, []);
+  assert.equal(result.groupBattles, undefined);
 });

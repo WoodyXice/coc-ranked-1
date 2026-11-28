@@ -224,6 +224,31 @@ test("the latest report per village survives a reopen and is reused only in the 
   assert.equal(cachedReport(null), null);
 });
 
+test("member records are compact on disk and a legacy or damaged member section keeps the weekly report readable", () => {
+  const database = openDatabase(":memory:");
+  try {
+    const { raw } = sampleReport();
+    const { groupBattles, ...legacy } = raw;
+    const tag = raw.battleViews.playerTag;
+    database.reports.save(tag, raw);
+    const stored = JSON.parse(database.db.prepare("SELECT data FROM reports WHERE player_tag = ?").get(tag).data);
+    assert.equal(typeof stored.groupBattlesGzip, "string");
+    assert.ok(stored.groupBattlesGzip.length < Buffer.byteLength(JSON.stringify(groupBattles)));
+    assert.deepEqual(stored.standings, raw.standings);
+    assert.deepEqual(database.reports.load(tag).raw, raw);
+
+    const replace = database.db.prepare("UPDATE reports SET data = ? WHERE player_tag = ?");
+    for (const original of [legacy, raw]) {
+      replace.run(JSON.stringify(original), tag);
+      assert.deepEqual(database.reports.load(tag).raw, original);
+    }
+    replace.run(JSON.stringify({ ...legacy, groupBattlesGzip: "invalid" }), tag);
+    assert.deepEqual(database.reports.load(tag).raw, legacy);
+  } finally {
+    database.close();
+  }
+});
+
 test("a cached report reclassifies saved personal battles with the current rules", () => {
   const stale = battle("s1", { armyShareCode: "h1e16_17-7e59_60u4x80s3x35", strategy: "隐龙蓝胖" });
   const saved = {

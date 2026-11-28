@@ -182,6 +182,9 @@
 .legend-player-directions { flex-wrap: wrap; justify-self: start; min-width: 0; max-width: 100%; }
 .legend-player-directions button { white-space: normal; }
 .legend-player-directions button span { font-variant-numeric: tabular-nums; }
+.group-player-bar { display: flex; flex-wrap: wrap; align-items: end; }
+.group-player-bar label { display: grid; gap: 6px; flex: 0 1 320px; min-width: 0; }
+.group-player-bar select { width: 100%; min-width: 0; }
 
 @media (max-width: 560px) {
   .legend-player-day-bar { grid-template-columns: minmax(0, 1fr); }

@@ -92,9 +92,10 @@ export default function App() {
     setEntries([]);
     setPage(next);
   }
-  function back() {
+  function back(withinLayer) {
     startNavigation();
-    setEntries(list => list.slice(0, -1));
+    if (withinLayer) withinLayer();
+    else setEntries(list => list.slice(0, -1));
   }
   function closeDialog() {
     startNavigation();
