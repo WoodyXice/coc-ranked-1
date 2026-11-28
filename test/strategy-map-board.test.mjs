@@ -101,6 +101,35 @@ test("a board retains its first complete pair as later reports favour a differen
   assert.deepEqual(prepareBoard(rows, new Map(), [], "overlap", first).pair, first);
 });
 
+test("single strategy counts the entire selected side including shared and secondary users once", () => {
+  const a = "天女蓝胖", b = "气球冰狗";
+  const rows = Array.from({ length: 200 }, (_, i) => ({ playerTag: "#P" + i, rank: i + 1 }));
+  const metrics = new Map(rows.map(({ playerTag }, i) => {
+    const styles = i < 44 ? [a] : i === 44 ? [b, a] : i < 130 ? [b] : i < 195 ? ["龙流"] : [];
+    return [playerTag, { strategy: styles[0], strategies: styles.map(strategy =>
+      ({ strategy, count: 4, scoredCount: 3, threeStarCount: strategy === a ? 2 : 1 })) }];
+  }));
+  for (const [name, expected] of [[a, 45], [b, 86]]) {
+    const board = prepareBoard(rows, metrics, [], "single", [name]);
+    assert.deepEqual(board.pair, [name]);
+    assert.deepEqual(board.groups.map(group => group.key), ["left"]);
+    const { compared } = partitionOverlapPlayers(board.players);
+    assert.equal(compared.length, expected);
+    assert.equal(new Set(compared.map(player => player.playerTag)).size, expected);
+    const mixed = compared.find(player => player.playerTag === "#P44");
+    assert.equal(mixed.primary, b);
+    assert.equal(mixed.uses.find(use => use.strategy === name).scoredCount, 3);
+  }
+  const pairBoard = prepareBoard(rows, metrics, [], "overlap", [a, b]);
+  assert.equal(pairBoard.players.filter(player => player.cluster === "both").length, 1);
+  assert.deepEqual(prepareBoard([], new Map(), [], "single").pair, []);
+  assert.deepEqual(prepareBoard(rows, metrics, [], "single").pair, [a]);
+  const waiting = prepareBoard(rows, new Map(), [], "single", [b]);
+  assert.deepEqual(waiting.pair, [b]);
+  assert.equal(partitionOverlapPlayers(waiting.players).compared.length, 0);
+  assert.equal(prepareBoard([rows[0]], new Map([["#P0", { strategy: b, strategyCount: 0 }]]), [], "single", [b]).players[0].cluster, null);
+});
+
 test("outside rosters identify other styles, empty and unclassified samples, pending and unavailable reports", () => {
   const rows = ["#BOTH", "#OTHER", "#EMPTY", "#UNKNOWN", "#PENDING", "#FAILED"].map((playerTag, i) => ({ rank: i + 1, playerTag }));
   const metrics = new Map([

@@ -117,14 +117,14 @@
 .atlas-hover-card b, .atlas-hover-card span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .strategy-network-map { display: block; width: 100%; overflow: hidden; }
 .network-empty { margin: 0; min-height: 80px; display: grid; place-items: center; color: var(--overview-muted); }
-.network-zone, .network-player { cursor: pointer; }
+.network-zone[role="button"], .network-player { cursor: pointer; }
 .network-zone path { fill-opacity: .43; stroke: none; transition: fill-opacity .15s; }
 .network-zone text { fill: #304451; font-size: 11px; font-weight: 650; letter-spacing: .02em; }
 .network-zone:hover path, .network-zone:focus-visible path, .network-zone[aria-pressed="true"] path { fill-opacity: .68; }
 .network-zone:focus-visible path { stroke: #356a84; stroke-width: 1.5; }
 .atlas-set-shape { fill-opacity: .46; }
 .network-zone.atlas-set-zone path { fill-opacity: 0; }
-.network-zone.atlas-set-zone:hover path, .network-zone.atlas-set-zone:focus-visible path,
+.network-zone.atlas-set-zone[role="button"]:hover path, .network-zone.atlas-set-zone:focus-visible path,
 .network-zone.atlas-set-zone[aria-pressed="true"] path { fill-opacity: .21; }
 .network-player:focus, .network-zone:focus { outline: none; }
 .network-point { stroke: #fff; stroke-width: 1.25; }

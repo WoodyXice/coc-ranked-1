@@ -69,6 +69,23 @@ test("rate and net bands include their lower edge and preserve zero, negative an
   assert.equal(matchesNetworkFilters({ uses: [], stats: null }, { ...noFilters, net: "n0" }), false);
 });
 
+test("single strategy filters use the selected army's own rated attacks and the player's daily trophies", () => {
+  const subject = { ...player, uses: [
+    { strategy: "龙流", scoredCount: 12, threeStarCount: 12 },
+    { strategy: "蓝胖", scoredCount: 3, threeStarCount: 0 },
+    { strategy: "冰狗", count: 1, scoredCount: 0, threeStarCount: 0 },
+  ] };
+  const filters = { ...noFilters, styles: ["上一次多选的流派"], net: "at40", attack: 300 };
+  assert.ok(matchesNetworkFilters(subject, { ...filters, rate: "perfect", sample: 8 }, "龙流"));
+  assert.ok(matchesNetworkFilters(subject, { ...filters, rate: "r0", sample: 3 }, "蓝胖"));
+  assert.equal(matchesNetworkFilters(subject, { ...filters, rate: "at75" }, "蓝胖"), false);
+  assert.equal(matchesNetworkFilters(subject, { ...filters, sample: 4 }, "蓝胖"), false);
+  assert.equal(matchesNetworkFilters(subject, { ...filters, rate: "r0" }, "冰狗"), false);
+  assert.ok(matchesNetworkFilters(subject, filters, "冰狗"));
+  assert.equal(matchesNetworkFilters(subject, { ...filters, attack: 320 }, "冰狗"), false);
+  assert.equal(matchesNetworkFilters(subject, filters, "未用过"), false);
+});
+
 test("daily attack thresholds require a completed attack day independently of defense coverage", () => {
   for (const attack of [240, 280, 300, 320]) {
     const filters = { ...noFilters, attack };

@@ -11,7 +11,7 @@ function playerUses(stats) {
     const count = entry.count ?? (entry.strategy === stats.strategy ? stats.strategyCount : null);
     uses.set(entry.strategy, { ...entry, count: count ?? null });
   }
-  if (stats?.strategy && !uses.has(stats.strategy)) {
+  if (stats?.strategy && stats.strategyCount !== 0 && !uses.has(stats.strategy)) {
     uses.set(stats.strategy, { strategy: stats.strategy, count: stats.strategyCount ?? null,
       scoredCount: null, threeStarCount: null });
   }
@@ -110,18 +110,21 @@ export function prepareBoard(rows, metrics, strategies, mode, requestedPair = []
       return { ...row, stats, uses, primary, tier };
     }).sort((a, b) => a.rank - b.rank);
   const styles = [...styleNames];
-  // A pair chosen for this board remains selectable while a fresh batch loads.
-  if (mode === "overlap") {
-    for (const name of requestedPair) if (name && !styles.includes(name)) styles.push(name);
+  const byUsage = mode === "single" || mode === "overlap";
+  let pair = [];
+  if (byUsage) {
+    // Keep the selection while fresh reports arrive, even if none has used it yet.
+    const requested = mode === "single" ? requestedPair.slice(0, 1) : requestedPair;
+    for (const name of requested) if (name && !styles.includes(name)) styles.push(name);
+    pair = mode === "single" ? [requested[0] || styles[0]].filter(Boolean) : chooseOverlapPair(players, styles, requested);
   }
-  const pair = mode === "overlap" ? chooseOverlapPair(players, styles, requestedPair) : [];
-  const groups = mode === "overlap" ? overlapGroups(pair) : mode === "style"
+  const groups = byUsage ? overlapGroups(pair) : mode === "style"
     ? styles.map(name => ({ key: name, name, ...styleColors(name) }))
     : bands.map(band => ({ key: band.id, name: band.label, color: band.color, pointColor: band.color }));
   const colors = new Map(groups.map(group => [group.key, group.pointColor]));
   let min = Infinity, max = -Infinity;
   for (const player of players) {
-    if (mode === "overlap") player.cluster = overlapGroupKey(player, pair);
+    if (byUsage) player.cluster = overlapGroupKey(player, pair);
     else if (mode === "style") player.cluster = player.primary;
     else player.cluster = valueBand(measuredValue(player.stats, mode), bands)?.id ?? null;
     player.pointColor = colors.get(player.cluster) ?? unknownStyle.pointColor;

@@ -31,14 +31,16 @@ function matchesRate(value, filter) {
   return valueBand(value, rateBands)?.id === filter;
 }
 
-export function matchesNetworkFilters(player, { styles, rate, net, attack, sample, perStyle }) {
-  const useStyleRates = perStyle && styles.length > 0 && rate;
-  for (const style of styles) {
+export function matchesNetworkFilters(player, { styles, rate, net, attack, sample, perStyle }, singleStyle) {
+  const useStyleRates = singleStyle || (perStyle && styles.length > 0 && rate);
+  for (const style of singleStyle ? [singleStyle] : styles) {
     const use = player.uses.find(entry => entry.strategy === style);
     if (!use) return false;
     if (useStyleRates) {
-      if (!(use.scoredCount > 0) || !Number.isFinite(use.threeStarCount) || (sample && use.scoredCount < sample)) return false;
-      if (!matchesRate(use.threeStarCount / use.scoredCount, rate)) return false;
+      if (sample && !(use.scoredCount >= sample)) return false;
+      const rateValue = use.scoredCount > 0 && Number.isFinite(use.threeStarCount)
+        ? use.threeStarCount / use.scoredCount : null;
+      if (!matchesRate(rateValue, rate)) return false;
     }
   }
   if (!useStyleRates) {

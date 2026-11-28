@@ -31,7 +31,7 @@ function Metric({ label, value, name, sample, onClick }) {
   </Element>;
 }
 
-export default function RankedOverview({ rows, strategies, metricsByTag, metricStatuses, chartScope, pairMemory, cacheStatus, board, waiting, pending, unavailable,
+export default function RankedOverview({ rows, strategies, metricsByTag, metricStatuses, chartScope, mapSelection, cacheStatus, board, waiting, pending, unavailable,
   accountLoading, enabled, onRefresh, onOpenVillages, onLookupPlayer, onOpenStrategies, scopeControl, limit = 200 }) {
   const byUsage = useMemo(() => strategies.toSorted((a, b) => b.scoredCount - a.scoredCount || b.playerCount - a.playerCount
     || a.strategy.localeCompare(b.strategy, "zh-CN")), [strategies]);
@@ -82,7 +82,7 @@ export default function RankedOverview({ rows, strategies, metricsByTag, metricS
           onClick={net && onLookupPlayer && (() => onLookupPlayer(net.player.playerTag))} />
     </div>
     {!!rows.length && <StrategyNetwork key={chartScope} rows={rows} strategies={byUsage} metricsByTag={metricsByTag}
-      metricStatuses={metricStatuses} pairMemory={pairMemory} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
+      metricStatuses={metricStatuses} mapSelection={mapSelection} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
     {!!byUsage.length && <section className="overview-styles" aria-label="常用流派对照">
       <header><h3>流派统计</h3><button type="button" onClick={onOpenStrategies}>流派排行 ↗</button></header>
       <table><thead><tr><th scope="col">流派</th><th scope="col">出场率</th><th scope="col">三星率</th><th scope="col">流派第一</th></tr></thead>
