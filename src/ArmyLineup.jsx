@@ -46,10 +46,10 @@ function unitIcon(unit, type) {
   return `./${path}`;
 }
 
-function UnitTile({ unit, type, category }) {
+function UnitTile({ unit, type, category, showCount = true }) {
   const [failed, setFailed] = useState("");
   const name = unitName(unit, type);
-  const quantity = Number.isFinite(unit.count) ? `×${unit.count}` : "";
+  const quantity = showCount && Number.isFinite(unit.count) ? `×${unit.count}` : "";
   const icon = unitIcon(unit, type);
   const details = [name, quantity].filter(Boolean).join(" ");
   const title = category ? `${category} · ${details}` : details;
@@ -61,6 +61,13 @@ function UnitTile({ unit, type, category }) {
       {quantity && <span className="lineup-unit-count" aria-hidden="true">{quantity}</span>}
     </span>
   );
+}
+
+export function ArmyTroopPreview({ army }) {
+  const space = unit => (unit.count ?? 1) * (unit.housingSpace || 1);
+  const troop = armyUnits(army, "troops").reduce((largest, unit) =>
+    !largest || space(unit) > space(largest) ? unit : largest, null);
+  return troop && <UnitTile unit={troop} type="troops" showCount={false} />;
 }
 
 function lineupSections(army) {

@@ -5,12 +5,12 @@ import { finished } from "node:stream/promises";
 import ExcelJS from "exceljs";
 import unzipper from "unzipper";
 
-const version = 1;
+const version = 2;
 const headings = {
   榜单信息: ["格式版本", "地区", "请求排名上限", "榜单获取时间（UTC）", "含段位", "分页中断", "玩家数", "战报条数", "流派明细数", "缓存批次"],
   玩家排名: ["名次", "玩家标签", "村庄名", "当前杯数", "上次名次", "大本营", "部落名", "部落标签"],
   两日战绩: ["玩家标签", "战报获取时间（UTC）", "有战报", "常用流派", "识别状态", "常用流派场次", "有效进攻", "三星率", "日均进攻杯", "完整进攻日", "日均净杯", "完整攻防日", "流派数"],
-  流派明细: ["玩家标签", "流派", "使用场次", "有星数场次", "三星场次", "三星率"],
+  流派明细: ["玩家标签", "流派", "使用场次", "有星数场次", "三星场次", "三星率", "实战配兵"],
 };
 const sheetNames = Object.keys(headings);
 const rates = { 两日战绩: 8, 流派明细: 6 };
@@ -21,6 +21,22 @@ const nullable = (v, test) => v === null || test(v);
 const text = v => typeof v === "string";
 const bool = v => typeof v === "boolean";
 const rate = v => Number.isFinite(v) && v >= 0 && v <= 1;
+
+function readableLineup(json) {
+  if (typeof json !== "string" || !json.length || json.length > 32767) return false;
+  try {
+    const army = JSON.parse(json);
+    const unit = item => item && (count(item.id) || text(item.name))
+      && (item.name === undefined || text(item.name)) && (item.displayName === undefined || text(item.displayName))
+      && (item.housingSpace === undefined || count(item.housingSpace));
+    return Array.isArray(army?.troops) && army.troops.length > 0 && Object.values(army).every(list =>
+      Array.isArray(list) && list.every(item => unit(item)
+        && (item.count === undefined || count(item.count)) && (item.pet === undefined || unit(item.pet))
+        && (item.equipment === undefined || (Array.isArray(item.equipment) && item.equipment.every(unit)))));
+  } catch {
+    return false;
+  }
+}
 
 function requireValid(ok) {
   if (!ok) throw new Error("传奇榜 Excel 缓存格式或行数无效。");
@@ -105,7 +121,7 @@ export async function writeLegendWorkbook(path, snapshot) {
     for (const { playerTag, metrics } of entries) {
       for (const s of metrics?.strategies ?? []) {
         styles.addRow([playerTag, s.strategy, s.count, s.scoredCount, s.threeStarCount,
-          s.scoredCount ? s.threeStarCount / s.scoredCount : null]).commit();
+          s.scoredCount ? s.threeStarCount / s.scoredCount : null, s.sampleArmy]).commit();
       }
     }
     styles.commit();
@@ -148,7 +164,7 @@ async function* readSheets(path) {
 export async function readLegendWorkbook(path) {
   try {
     const seen = new Set();
-    let info;
+    let info, legacyStyles;
     const rows = [], entries = [], styles = new Map(), expectedStyles = new Map();
     let styleCount = 0;
     for await (const ws of readSheets(path)) {
@@ -161,9 +177,11 @@ export async function readLegendWorkbook(path) {
         requireValid(row.number === ++n && row.cellCount <= titles.length);
         const cells = titles.map((_, i) => row.getCell(i + 1).value);
         if (n === 1) {
-          requireValid(titles.every((title, i) => title === cells[i]));
+          if (name === "流派明细") legacyStyles = cells.at(-1) === null;
+          const expected = name === "流派明细" && legacyStyles ? titles.slice(0, -1) : titles;
+          requireValid(expected.every((title, i) => title === cells[i]));
         } else if (name === "榜单信息") {
-          requireValid(n === 2 && cells[0] === version);
+          requireValid(n === 2 && [1, version].includes(cells[0]));
           info = cells;
         } else if (name === "玩家排名") {
           const [rank, playerTag, playerName, trophies, previousRank, townHallLevel, clanName, clanTag] = cells;
@@ -178,16 +196,18 @@ export async function readLegendWorkbook(path) {
             threeStarRate, averageDailyAttack, attackDays, averageDailyNet, completedDays, strategies: [] } : null;
           entries.push({ playerTag, checkedAt: Date.parse(timestamp), metrics });
         } else {
-          const [playerTag, strategy, used, scoredCount, threeStarCount, ratio] = cells;
+          const [playerTag, strategy, used, scoredCount, threeStarCount, ratio, sampleArmy] = cells;
           requireValid(scoredCount ? rate(ratio) && Math.abs(ratio - threeStarCount / scoredCount) < 1e-12 : ratio === null);
           if (!styles.has(playerTag)) styles.set(playerTag, []);
-          styles.get(playerTag).push({ strategy, count: used, scoredCount, threeStarCount });
+          styles.get(playerTag).push({ strategy, count: used, scoredCount, threeStarCount,
+            ...(!legacyStyles && readableLineup(sampleArmy) && { sampleArmy }) });
           styleCount++;
         }
       }
       requireValid(n >= 1);
     }
-    requireValid(info && seen.size === sheetNames.length && rows.length === info[6] && entries.length === info[7] && styleCount === info[8]);
+    requireValid(info && (info[0] === 1) === legacyStyles && seen.size === sheetNames.length
+      && rows.length === info[6] && entries.length === info[7] && styleCount === info[8]);
     for (const entry of entries) {
       const used = styles.get(entry.playerTag) ?? [];
       requireValid(expectedStyles.get(entry.playerTag) === used.length);

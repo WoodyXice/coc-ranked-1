@@ -218,6 +218,51 @@ test("Legend player sorting preserves official ranks and keeps missing or pendin
   assert.deepEqual(rows.map((row) => row.rank), [1, 2, 3, 4, 5]);
 });
 
+test("overview lineups come from the latest scored Legend attacks for that style and preserve the observed loadout", () => {
+  const now = new Date("2026-11-27T18:00:00Z");
+  const full = decodeArmyShareCode("u5x8-2x5-1x52s2x2i3x5-1x51d1x5h2p9e4_34");
+  const other = decodeArmyShareCode("u9x7");
+  const hit = (ageHours, army, stars, strategy = "龙流") => ({
+    strategy, stars, army, timestamp: new Date(now.getTime() - ageHours * 3_600_000).toISOString(), battleType: "LEGEND",
+  });
+  const attacks = [
+    hit(28, other, 3), hit(4, full, 1), hit(3, null, 3), hit(2, other, null),
+    { ...hit(1, other, 3), battleType: "RANKED" }, hit(49, other, 3, "过期"), hit(9, other, 3, "另一流派"),
+  ];
+  const m = legendPlayerMetrics({ attacks, defenses: [hit(.5, other, 3)] }, now);
+  const rows = [{ rank: 1, playerTag: "#P0", playerName: "甲" }];
+  const board = legendStrategyLeaderboard(rows, new Map([["#P0", m]]));
+  assert.deepEqual(board.map(s => s.strategy).sort(), ["另一流派", "龙流"].sort());
+  const sample = board.find(s => s.strategy === "龙流").lineups[0];
+  assert.deepEqual([sample.rank, sample.playerTag, sample.playerName], [1, "#P0", "甲"]);
+  for (const key of ["troops", "spells", "siegeMachines", "clanCastleTroops", "clanCastleSpells", "clanCastleSiegeMachines"]) {
+    assert.deepEqual(sample.army[key].map(u => [u.id, u.count]), full[key].map(u => [u.id, u.count]).sort((a,b) => a[0]-b[0]));
+  }
+  assert.equal(sample.army.heroes[0].pet.id, 9);
+  assert.equal(sample.army.troops.find(u => u.id === 8).housingSpace, 20);
+  assert.deepEqual(sample.army.heroes[0].equipment.map(u => u.id), [4, 34]);
+  assert.deepEqual(legendPlayerMetrics({ attacks: attacks.toReversed() }, now), m);
+  assert.equal(board.find(s => s.strategy === "另一流派").lineups[0].army.troops[0].id, 7);
+});
+
+test("overview samples deduplicate shuffled deployments, keep distinct equipment and use the best three official ranks", () => {
+  const now = new Date("2026-11-27T18:00:00Z");
+  const codes = ["u3x8-4x5h2e4_34", "u4x5-3x8h2e34_4", "u3x8-4x5h2e22_34", "u2x8-4x5", "u1x8"];
+  const rows = codes.map((code, i) => ({ playerTag: "#P" + i, playerName: "玩家" + i, rank: i + 1 }));
+  const metrics = new Map(rows.map((p, i) => [p.playerTag, legendPlayerMetrics({ attacks: [
+    { battleType: "LEGEND", timestamp: now.toISOString(), stars: 3, army: decodeArmyShareCode(codes[i]), strategy: "龙流" },
+  ] }, now)]));
+  const board = legendStrategyLeaderboard(rows, metrics);
+  assert.equal(board[0].scoredCount, 5);
+  assert.deepEqual(board[0].lineups.map(s => s.rank), [1, 3, 4]);
+  assert.deepEqual(legendStrategyLeaderboard(rows.toReversed(), metrics), board);
+  rows.push({ playerTag: "#OLD", playerName: "旧缓存", rank: 6 });
+  metrics.set("#OLD", { strategies: [{ strategy: "龙流", scoredCount: 4, threeStarCount: 3 }] });
+  const [old] = legendStrategyLeaderboard(rows.slice(-1), metrics);
+  assert.deepEqual(old.lineups, []);
+  assert.equal(old.threeStarRate, .75);
+});
+
 test("equipment usage groups gear under its hero and computes rates", () => {
   const attack = (id, playerTag, code, stars, destruction) => ({
     id, playerTag, playerName: playerTag, stars, destruction, army: decodeArmyShareCode(code),

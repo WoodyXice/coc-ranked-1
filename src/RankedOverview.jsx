@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { formatTime } from "./battle-time.mjs";
 import StrategyNetwork from "./StrategyNetwork.jsx";
+import OverviewStrategyChart from "./OverviewStrategyChart.jsx";
 import "./ranked-overview.css";
 
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
@@ -83,20 +84,8 @@ export default function RankedOverview({ rows, strategies, metricsByTag, metricS
     </div>
     {!!rows.length && <StrategyNetwork key={chartScope} rows={rows} strategies={byUsage} metricsByTag={metricsByTag}
       metricStatuses={metricStatuses} mapSelection={mapSelection} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
-    {!!byUsage.length && <section className="overview-styles" aria-label="常用流派对照">
-      <header><h3>流派统计</h3><button type="button" onClick={onOpenStrategies}>流派排行 ↗</button></header>
-      <table><thead><tr><th scope="col">流派</th><th scope="col">出场率</th><th scope="col">三星率</th><th scope="col">流派第一</th></tr></thead>
-        <tbody>{byUsage.map(strategy => {
-          const leader = strategy.topPlayers[0];
-          return <tr key={strategy.strategy}>
-            <th scope="row">{strategy.strategy}</th><td>{percent.format(strategy.scoredCount / recognized)}</td>
-            <td>{percent.format(strategy.threeStarRate)}<small>{strategy.threeStarCount}/{strategy.scoredCount} 场</small></td>
-            <td>{leader && <><button type="button" disabled={!onLookupPlayer}
-              onClick={() => onLookupPlayer?.(leader.playerTag)}>{leader.playerName || leader.playerTag}</button>
-              <small>{leader.threeStarCount}/{leader.scoredCount} 场三星</small></>}</td>
-          </tr>;
-        })}</tbody></table>
-    </section>}
+    {!!byUsage.length && <OverviewStrategyChart key={chartScope} strategies={byUsage} total={recognized}
+      onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
     {fallback && <p className="overview-footnote">接口未返回段位，显示官方全球杯数榜。</p>}
   </section>;
 }

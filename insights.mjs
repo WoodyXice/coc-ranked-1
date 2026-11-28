@@ -153,6 +153,40 @@ function fullDayTrophies(rows, min, max) {
   return total;
 }
 
+// Keep one observed lineup per player/style compact enough for the leaderboard workbook.
+// Stable unit order makes deployments of the same army from different players compare equally.
+function lineupSample(army) {
+  function unit(item) {
+    const name = item.displayName || item.name;
+    return { ...(Number.isInteger(item.id) && { id: item.id }), ...(typeof name === "string" && { name }) };
+  }
+  const sample = {};
+  const camps = {
+    troops: army.troops, spells: army.spells, siegeMachines: army.siegeMachines,
+    clanCastleTroops: army.clanCastleTroops ?? army.reinforcements,
+    clanCastleSpells: army.clanCastleSpells ?? army.reinforcementSpells, clanCastleSiegeMachines: army.clanCastleSiegeMachines,
+  };
+  for (const [section, contents] of Object.entries(camps)) {
+    const units = canonicalUnits(contents);
+    if (units.length) sample[section] = units.map(item => ({ ...unit(item), count: item.count,
+      ...(section === "troops" && Number.isFinite(item.housingSpace) && item.housingSpace > 0 && { housingSpace: item.housingSpace }) }));
+  }
+  if (!sample.troops?.length) return null;
+  for (const section of ["pets", "equipment", "heroes"]) {
+    const units = canonicalUnits(army[section]);
+    if (units.length) sample[section] = units.map(item => {
+      const entry = unit(item);
+      if (section === "heroes") {
+        if (item.pet) entry.pet = unit(item.pet);
+        if (item.equipment?.length) entry.equipment = canonicalUnits(item.equipment).map(unit);
+      }
+      return entry;
+    });
+  }
+  const json = JSON.stringify(sample);
+  return json.length <= 32767 ? json : null;
+}
+
 export function legendPlayerMetrics(history, now = new Date()) {
   const epoch = now.getTime();
   const yesterday = legendDayNumber(epoch) - 1;
@@ -162,6 +196,13 @@ export function legendPlayerMetrics(history, now = new Date()) {
     rows.toSorted((a, b) => battleInstant(b) - battleInstant(a)).slice(0, legendDailyLimit));
   const strategies = playerStrategyStats(recentAttacks);
   const named = strategies.filter(({ strategy }) => strategy && strategy !== "其他");
+  const latestLineups = new Map();
+  for (const hit of recentAttacks) {
+    if (!hit.army?.troops?.length || !Number.isInteger(hit.stars) || hit.stars < 0 || hit.stars > 3) continue;
+    const name = typeof hit.strategy === "string" ? hit.strategy.trim() : "";
+    const previous = latestLineups.get(name);
+    if (!previous || battleInstant(hit) > battleInstant(previous)) latestLineups.set(name, hit);
+  }
   const common = named[0];
   const attackCount = strategies.reduce((sum, item) => sum + item.scoredCount, 0);
   const threeStarCount = strategies.reduce((sum, item) => sum + item.threeStarCount, 0);
@@ -186,7 +227,11 @@ export function legendPlayerMetrics(history, now = new Date()) {
     ...(!common && { strategyStatus: !recentAttacks.length ? 'no-attacks'
       : recentAttacks.some(attack => attack.army?.troops?.length) ? 'unrecognized' : 'no-army' }),
     strategyCount: common?.count ?? 0,
-    strategies: named.map(({ strategy, count, scoredCount, threeStarCount }) => ({ strategy, count, scoredCount, threeStarCount })),
+    strategies: named.map(({ strategy, count, scoredCount, threeStarCount }) => {
+      const sample = latestLineups.get(strategy);
+      const sampleArmy = sample && lineupSample(sample.army);
+      return { strategy, count, scoredCount, threeStarCount, ...(sampleArmy && { sampleArmy }) };
+    }),
     attackCount,
     threeStarRate: attackCount ? threeStarCount / attackCount : null,
     averageDailyAttack: attackDays ? attackTotal / attackDays : null,
@@ -224,11 +269,11 @@ function compareStrategyResults(a, b) {
 export function legendStrategyLeaderboard(rows, metricsByTag) {
   const groups = new Map();
   for (const { playerTag, playerName, rank } of rows) {
-    for (const { strategy, scoredCount, threeStarCount } of metricsByTag.get(playerTag)?.strategies ?? []) {
+    for (const { strategy, scoredCount, threeStarCount, sampleArmy } of metricsByTag.get(playerTag)?.strategies ?? []) {
       if (!(scoredCount > 0)) continue;
       let group = groups.get(strategy);
       if (!group) {
-        group = { strategy, scoredCount: 0, threeStarCount: 0, playerCount: 0, topPlayers: [] };
+        group = { strategy, scoredCount: 0, threeStarCount: 0, playerCount: 0, topPlayers: [], lineups: [] };
         groups.set(strategy, group);
       }
       group.scoredCount += scoredCount;
@@ -242,10 +287,21 @@ export function legendStrategyLeaderboard(rows, metricsByTag) {
         leaders.splice(position, 0, player);
         if (leaders.length > 3) leaders.pop();
       } else if (leaders.length < 3) leaders.push(player);
+      // Keep actual samples from the highest ranked sources, independent of arrival order.
+      const samples = group.lineups;
+      if (sampleArmy && (samples.length < 3 || rank <= samples[2].rank)) {
+        const prior = samples.findIndex(s => s.sampleArmy === sampleArmy);
+        if (prior >= 0 && (rank > samples[prior].rank || (rank === samples[prior].rank && playerTag >= samples[prior].playerTag))) continue;
+        if (prior >= 0) samples.splice(prior, 1);
+        samples.push({ sampleArmy, playerTag, playerName, rank });
+        samples.sort((a, b) => a.rank - b.rank || a.playerTag.localeCompare(b.playerTag));
+        if (samples.length > 3) samples.pop();
+      }
     }
   }
   return [...groups.values()].map(group => ({
     ...group,
+    lineups: group.lineups.map(({ sampleArmy, ...source }) => ({ ...source, army: JSON.parse(sampleArmy) })),
     threeStarRate: group.threeStarCount / group.scoredCount,
   })).sort((a, b) => compareStrategyResults(a, b) || a.strategy.localeCompare(b.strategy, "zh-CN"));
 }

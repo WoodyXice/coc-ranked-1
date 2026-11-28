@@ -83,7 +83,7 @@ test("missing, truncated, incompatible and incomplete workbooks are cache misses
   await writeFile(file, bytes.subarray(0, -5));
   assert.equal(await readLegendWorkbook(file), null);
   for (const change of [
-    book => { book.getWorksheet("榜单信息").getCell("A2").value = 2; },
+    book => { book.getWorksheet("榜单信息").getCell("A2").value = 99; },
     book => { book.getWorksheet("玩家排名").getCell("C1").value = "不同列"; },
     book => { book.getWorksheet("两日战绩").spliceRows(3, 1); },
     book => { book.getWorksheet("流派明细").getCell("A2").value = "#FOREIGN"; },
@@ -95,6 +95,28 @@ test("missing, truncated, incompatible and incomplete workbooks are cache misses
     await book.xlsx.writeFile(file);
     assert.equal(await readLegendWorkbook(file), null);
   }
+});
+
+test("v2 restores real army examples; v1 or an unreadable optional lineup still restores the original two-day totals", async t => {
+  const file = join(await directory(t), "board.xlsx");
+  const expected = snapshot(4);
+  const first = expected.entries[0].metrics.strategies[0];
+  const sampleArmy = JSON.stringify({ troops: [{ id: 8, count: 5 }], heroes: [{ id: 2, equipment: [{ id: 4 }] }] });
+  first.sampleArmy = sampleArmy;
+  await writeLegendWorkbook(file, expected);
+  assert.deepEqual(await readLegendWorkbook(file), expected);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(file);
+  const styles = book.getWorksheet("流派明细");
+  assert.equal(styles.getCell("G2").value, sampleArmy);
+  delete first.sampleArmy;
+  styles.getCell("G2").value = '{"troops":[{"name":{}}]}';
+  await book.xlsx.writeFile(file);
+  assert.deepEqual(await readLegendWorkbook(file), expected);
+  styles.spliceColumns(7, 1);
+  book.getWorksheet("榜单信息").getCell("A2").value = 1;
+  await book.xlsx.writeFile(file);
+  assert.deepEqual(await readLegendWorkbook(file), expected);
 });
 
 test("writing invalid data or a failed replacement leaves the previous file intact and reports the error", async t => {
