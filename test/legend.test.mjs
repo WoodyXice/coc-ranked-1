@@ -79,26 +79,23 @@ test("a legacy local board remains distinguishable when no official tier is avai
   assert.deepEqual(calls.map(({ path }) => path), [localPath]);
 });
 
-test("requested ranking ranges use official ranks and accept an exhausted first page", async () => {
-  for (const limit of [37, 237, 863, 1000, 2000, 10000, 12345]) {
-    const path = `/v1/locations/global/rankings/players?limit=${limit}`;
-    const item = (rank) => ({ rank, tag: `#R${rank}`, trophies: 5000 });
-    const { calls, options } = apiFixture({ [path]: { items: [item(limit + 1), item(1), item(limit)] } });
-    const board = await fetchLegendLeaderboard({ token: mockToken, limit }, options);
-    assert.deepEqual(board.rows.map(row => row.rank), [1, limit]);
-    assert.equal(board.requestedLimit, limit);
+test("both live boards ignore old sizing and trophy-range requests and stop at official rank 200", async () => {
+  for (const [location, path] of [["global", globalPath], [country, localPath]]) {
+    const item = rank => ({ rank, tag: "#R" + rank, trophies: 5000 });
+    const { calls, options } = apiFixture({
+      [path]: { items: [item(201), item(1), item(200)], paging: { cursors: { after: "next" } } },
+    });
+    const board = await fetchLegendLeaderboard({ token: mockToken, location, limit: 5100, minTrophies: 4500 }, options);
+    assert.deepEqual(calls.map(call => call.path), [path]);
+    assert.deepEqual(board.rows.map(row => row.rank), [1, 200]);
+    assert.equal(board.requestedLimit, 200);
     assert.equal(board.paginationInterrupted, false);
-    assert.equal(calls.length, 1);
+    assert.equal(Object.hasOwn(board, "trophyScan"), false);
   }
-  const { calls, options } = apiFixture({});
-  for (const limit of [null, 0, -2, 3.5, Infinity, Number.MAX_SAFE_INTEGER + 1, "1000"]) {
-    await assert.rejects(fetchLegendLeaderboard({ token: mockToken, limit }, options), { status: 400 });
-  }
-  assert.equal(calls.length, 0);
 });
 
 test("ranking pagination follows opaque official cursors across short pages and filters tiers globally", async () => {
-  const path = "/v1/locations/global/rankings/players?limit=1000";
+  const path = globalPath;
   const next = path + "&after=ab%2B%2F%3D%26x";
   const item = (rank, section) => ({ rank, tag: `#R${rank}`, trophies: 5010, leagueTier: section });
   const { calls, options } = apiFixture({
@@ -106,88 +103,15 @@ test("ranking pagination follows opaque official cursors across short pages and 
     [next]: { items: [item(2, legendTier), item(3, legendTier)], paging: { cursors: { after: "last" } } },
     [path + "&after=last"]: { items: [item(3, legendTier), item(4, legendTier)] },
   });
-  const board = await fetchLegendLeaderboard({ token: mockToken, limit: 1000 }, options);
+  const board = await fetchLegendLeaderboard({ token: mockToken }, options);
   assert.deepEqual(calls.map(call => call.path), [path, next, path + "&after=last"]);
   assert.equal(board.hasTierData, true);
   assert.equal(board.paginationInterrupted, false);
   assert.deepEqual(board.rows.map(row => row.rank), [2, 3, 4]);
 });
 
-test("a rejected large page falls back to paged requests and keeps the requested rank ceiling", async () => {
-  const large = "/v1/locations/global/rankings/players?limit=10000";
-  const entry = rank => ({ rank, tag: "#R" + rank, trophies: 5000 });
-  const { calls, options } = apiFixture({
-    [large]: new Response(null, { status: 400 }),
-    [globalPath]: { items: [entry(1)], paging: { cursors: { after: "p2" } } },
-    [globalPath + "&after=p2"]: { items: [entry(10000)], paging: { cursors: { after: "unused" } } },
-  });
-  const board = await fetchLegendLeaderboard({ token: mockToken, limit: 10000 }, options);
-  assert.deepEqual(calls.map(call => call.path), [large, globalPath, globalPath + "&after=p2"]);
-  assert.deepEqual(board.rows.map(row => row.rank), [1, 10000]);
-  assert.equal(board.requestedLimit, 10000);
-});
-
-test("ten thousand distinct ranked players are collected from fifty server-sized pages", async () => {
-  const path = "/v1/locations/global/rankings/players?limit=10000";
-  const routes = {};
-  for (let page = 0; page < 50; page++) {
-    const items = Array.from({ length: 200 }, (_, index) => {
-      const rank = page * 200 + index + 1;
-      return { rank, tag: `#R${rank}`, trophies: 5000, leagueTier: legendTier };
-    });
-    routes[path + (page ? "&after=p" + page : "")] = {
-      items, paging: { cursors: { after: "p" + (page + 1) } },
-    };
-  }
-  const { calls, options } = apiFixture(routes);
-  const result = await fetchLegendLeaderboard({ token: mockToken, limit: 10000 }, options);
-  assert.equal(result.rows.length, 10000);
-  assert.equal(result.rows.at(-1).playerTag, "#R10000");
-  assert.equal(result.paginationInterrupted, false);
-  assert.equal(calls.length, 50);
-});
-
-test("trophy scans cross the rank limit and follow all players tied at the lower bound", async () => {
-  const item = (rank, trophies, leagueTier = legendTier) => ({ rank, trophies, leagueTier, tag: "#R" + rank });
-  const { calls, options } = apiFixture({
-    [globalPath]: { items: [item(1, 5700), item(199, 5400), item(200, 1000, { id: tierId - 1 })],
-      paging: { cursors: { after: "page2" } } },
-    [globalPath + "&after=page2"]: { items: [item(201, 5400), item(202, 5400)],
-      paging: { cursors: { after: "page3" } } },
-    [globalPath + "&after=page3"]: { items: [item(202, 5400), item(203, 5399)],
-      paging: { cursors: { after: "unneeded" } } },
-  });
-  const result = await fetchLegendLeaderboard({ token: mockToken, limit: 200, minTrophies: 5400 }, options);
-  assert.deepEqual(calls.map(call => call.path), [globalPath, globalPath + "&after=page2", globalPath + "&after=page3"]);
-  assert.deepEqual(result.trophyScan, { minTrophies: 5400, lowestTrophies: 5399, status: "covered" });
-  assert.deepEqual(result.rows.map(row => row.rank), [1, 199, 201, 202, 203]);
-});
-
-test("missing, repeated and failing trophy cursors expose only the actual official sample", async () => {
-  const item = (rank, trophies) => ({ rank, trophies, tag: "#R" + rank });
-  const first = { items: [item(1, 5523), item(200, 5446)] };
-  const args = { token: mockToken, limit: 450, minTrophies: 5400 };
-  for (const [second, status] of [[undefined, "exhausted"], [new Response(null, { status: 404 }), "interrupted"],
-    [{ items: [item(201, 5446)], paging: { cursors: { after: "p" } } }, "interrupted"]]) {
-    const { calls, options } = apiFixture(second === undefined ? { [globalPath]: first } : {
-      [globalPath]: { ...first, paging: { cursors: { after: "p" } } }, [globalPath + "&after=p"]: second,
-    });
-    const result = await fetchLegendLeaderboard(args, options);
-    assert.deepEqual(result.trophyScan, { minTrophies: 5400, lowestTrophies: 5446, status });
-    assert.equal(result.paginationInterrupted, status === "interrupted");
-    assert.equal(calls.length, second === undefined ? 1 : 2);
-  }
-  const { options, calls } = apiFixture({ [globalPath]: { items: [] } });
-  assert.deepEqual((await fetchLegendLeaderboard({ ...args, minTrophies: 0 }, options)).trophyScan,
-    { minTrophies: 0, lowestTrophies: null, status: "exhausted" });
-  for (const invalid of [-1, 3.2, "5400", Infinity]) {
-    await assert.rejects(fetchLegendLeaderboard({ ...args, minTrophies: invalid }, options), { status: 400 });
-  }
-  assert.equal(calls.length, 1);
-});
-
 test("failed, nonadvancing or repeated cursor pages leave verified rows visible and mark the interruption", async () => {
-  const path = "/v1/locations/global/rankings/players?limit=2000";
+  const path = globalPath;
   const entry = rank => ({ rank, tag: "#R" + rank, trophies: 5000 });
   for (const [second, expected] of [
     [new Response(null, { status: 404 }), [1]], [{ bad: true }, [1]],
@@ -198,7 +122,7 @@ test("failed, nonadvancing or repeated cursor pages leave verified rows visible 
       [path]: { items: [entry(1)], paging: { cursors: { after: "page2" } } },
       [path + "&after=page2"]: second,
     });
-    const board = await fetchLegendLeaderboard({ token: mockToken, limit: 2000 }, options);
+    const board = await fetchLegendLeaderboard({ token: mockToken }, options);
     assert.deepEqual(board.rows.map(row => row.rank), expected);
     assert.equal(board.paginationInterrupted, true);
     assert.equal(calls.length, 2);

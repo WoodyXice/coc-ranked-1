@@ -57,18 +57,6 @@ test("legend metrics batch caps work, coalesces overlapping calls, and handles i
   assert.equal(maxRunning, 4);
 });
 
-test("cup scans authorize their own ranked players without replacing the usual roster", async () => {
-  const service = createLegendMetricsService({ makeCollector: () => async tag => ({ tag }) });
-  const fetch = async floor => (await service.fetchBatch("token", ["#TOP", "#CUP", "#OTHER"], "global", 200, false, floor))
-    .entries.map(entry => entry.playerTag);
-  service.setRows("token", [{ playerTag: "#TOP" }], "global", 200);
-  service.setRows("token", [{ playerTag: "#CUP" }], "global", 200, [], 5400);
-  service.setRows("token", [{ playerTag: "#OTHER" }], "global", 200, [], 5500);
-  assert.deepEqual(await fetch(), ["#TOP"]);
-  assert.deepEqual(await fetch(5400), ["#CUP"]);
-  assert.deepEqual(await fetch(5500), ["#OTHER"]);
-});
-
 test("progressive batches publish completed players and refill the queue past a slow log", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const tags = Array.from({ length: 24 }, (_, i) => `#MOCK${i}`);
@@ -83,7 +71,7 @@ test("progressive batches publish completed players and refill the queue past a 
     },
   });
   service.setRows("key", tags.map(playerTag => ({ playerTag })));
-  const fetch = batch => service.fetchBatch("key", batch, "global", 200, true);
+  const fetch = batch => service.fetchBatch("key", batch, "global", true);
   async function flush() {
     await new Promise(setImmediate);
     t.mock.timers.tick(1000);
@@ -122,8 +110,8 @@ test("Excel samples warm only current roster members and preserve their original
     { playerTag: "#YESTERDAY", checkedAt: time - 8 * 60_000, metrics: { sample: "previous day" } },
     { playerTag: "#FUTURE", checkedAt: time + 1, metrics: { sample: "future" } },
   ];
-  const setRows = () => service.setRows("test", tags.map(playerTag => ({ playerTag })), "global", 200, entries);
-  const get = async tags => (await service.fetchBatch("test", tags, "global", 200, true)).entries;
+  const setRows = () => service.setRows("test", tags.map(playerTag => ({ playerTag })), "global", entries);
+  const get = async tags => (await service.fetchBatch("test", tags, "global", true)).entries;
   setRows();
   assert.deepEqual(await get(["#FRESH", "#OTHER"]), [entries[0]]);
   assert.deepEqual(written, []);
@@ -211,25 +199,6 @@ test("results from an obsolete roster or credential do not escape an in-flight b
   service.setRows("third", roster);
   finish({ strategy: "龙流" });
   assert.deepEqual(await pending, { entries: [] });
-});
-
-test("the active size scopes each roster while identical players share cached metrics", async () => {
-  const requests = [];
-  const service = createLegendMetricsService({
-    makeCollector: () => async tag => { requests.push(tag); return { tag }; },
-  });
-  const rows = (...tags) => tags.map(playerTag => ({ playerTag }));
-  service.setRows("token", rows("#LEADER"), "global");
-  service.setRows("token", rows("#LEADER", "#DEEP"), "global", 10000);
-  const tags = ["#LEADER", "#DEEP"];
-  const get = async limit => (await service.fetchBatch("token", tags, "global", limit)).entries.map(entry => entry.playerTag);
-  assert.deepEqual(await get(200), ["#LEADER"]);
-  assert.deepEqual(await get(10000), tags);
-  service.setRows("token", [], "global", 200);
-  assert.deepEqual(await get(200), []);
-  assert.deepEqual(await get(10000), tags);
-  assert.deepEqual(await get(2000), []);
-  assert.deepEqual(requests, tags);
 });
 
 test("a new league day invalidates two-day metrics within the cache lifetime", async () => {

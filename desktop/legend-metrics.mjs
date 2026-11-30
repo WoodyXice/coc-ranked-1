@@ -1,4 +1,4 @@
-import { legendBoardKey } from "../collector.mjs";
+import { legendBoardLocation } from "../collector.mjs";
 import { freshLegendSnapshot, legendDayNumber } from "../insights.mjs";
 import { createLegendMetricsCollector } from "./service.mjs";
 
@@ -28,8 +28,8 @@ export function createLegendMetricsService({ readHistory, onCollected, makeColle
     return false;
   }
 
-  function setRows(token, rows, location, limit, savedEntries = [], minTrophies) {
-    const key = legendBoardKey(location, limit, minTrophies);
+  function setRows(token, rows, location, savedEntries = []) {
+    const key = legendBoardLocation(location);
     if (session?.token !== token) {
       reset();
       session = { token, collect: makeCollector(token), boards: new Map(), cache: new Map(), pending: new Map(), queue: [], running: 0 };
@@ -107,10 +107,10 @@ export function createLegendMetricsService({ readHistory, onCollected, makeColle
     return task;
   }
 
-  async function fetchBatch(token, playerTags, location, limit, progressive = false, minTrophies) {
+  async function fetchBatch(token, playerTags, location, progressive = false) {
     const state = session;
     if (!state || state.token !== token || !Array.isArray(playerTags)) return { entries: [] };
-    const key = legendBoardKey(location, limit, minTrophies);
+    const key = legendBoardLocation(location);
     const board = state.boards.get(key);
     if (!board) return { entries: [] };
     const tags = [...new Set(playerTags.slice(0, batchLimit))].filter((tag) => board.has(tag));

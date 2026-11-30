@@ -57,11 +57,11 @@ function classifyGroupBattles(groupBattles, ownViews) {
   ]));
 }
 
-export function createLegendMetricsCollector(token, asOf) {
-  const collect = createLegendBattleLogCollector({ token }, { now: asOf });
+export function createLegendMetricsCollector(token) {
+  const collect = createLegendBattleLogCollector({ token });
   return async (playerTag, archive) => {
     const history = await collect({ playerTag, archive });
-    return legendPlayerMetrics({ ...history, attacks: withStrategies(history.attacks) }, asOf);
+    return legendPlayerMetrics({ ...history, attacks: withStrategies(history.attacks) });
   };
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { legendDayNumber, nextLegendDayStart } from "../insights.mjs";
 import { applyLegendMetricResults, legendMetricView, nextLegendMetricBatch, restoredLegendMetrics } from "./legend-metric-batch.mjs";
 
-export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loadAll, limit = 200, minTrophies, cachedMetrics }) {
+export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loadAll, cachedMetrics }) {
   const [boards, setBoards] = useState(() => new Map());
   const [nearby, setNearby] = useState(new Set());
   const observer = useRef(null);
@@ -99,9 +99,9 @@ export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loa
       });
     }
 
-    void Promise.resolve().then(() => api.fetchLegendPlayerMetrics({ location, limit, minTrophies, playerTags: tags, progressive: true }))
+    void Promise.resolve().then(() => api.fetchLegendPlayerMetrics({ location, playerTags: tags, progressive: true }))
       .then(finish, () => finish(null));
-  }, [active, loadAll, location, limit, minTrophies, nearby, refreshKey, rows, view, boards, saved]);
+  }, [active, loadAll, location, nearby, refreshKey, rows, view, boards, saved]);
 
   const { statuses, pendingCount, staleCount, staleFailedCount } = view;
   return { statuses, pendingCount, staleCount, staleFailedCount, observeRow, day };

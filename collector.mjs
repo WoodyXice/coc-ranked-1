@@ -1260,22 +1260,7 @@ export function legendBoardLocation(value = 'global') {
   return location;
 }
 
-export function legendBoardLimit(value = 200) {
-  if (!Number.isSafeInteger(value) || value < 1) throw clientError(400, '榜单人数须为正整数。');
-  return value;
-}
-
-function validateTrophyFloor(value) {
-  if (value != null && (!Number.isSafeInteger(value) || value < 0)) {
-    throw clientError(400, '杯数下限须为非负整数。');
-  }
-}
-
-export function legendBoardKey(location, limit, minTrophies) {
-  validateTrophyFloor(minTrophies);
-  const key = `${legendBoardLocation(location)}:${legendBoardLimit(limit)}`;
-  return minTrophies == null ? key : `${key}:cups:${minTrophies}`;
-}
+export const legendLeaderboardLimit = 200;
 
 function leaderboardRow(entry) {
   const rank = nonnegativeInteger(entry?.rank);
@@ -1297,26 +1282,20 @@ function leaderboardRow(entry) {
 }
 
 export async function fetchLegendLeaderboard(
-  { token, location: inputLocation = 'global', limit: inputLimit, minTrophies } = {},
+  { token, location: inputLocation = 'global' } = {},
   { fetchImpl = globalThis.fetch, requestIntervalMs = 100, checkCurrent } = {},
 ) {
   const location = legendBoardLocation(inputLocation);
-  const requestedLimit = legendBoardLimit(inputLimit);
-  validateTrophyFloor(minTrophies);
-  const byTrophies = minTrophies != null;
   const request = apiRequest(requiredApiToken(token), fetchImpl, requestIntervalMs);
   const seenCursors = new Set();
   const allRows = new Map();
   const legendRows = new Map();
   let hasTierData = false;
   let paginationInterrupted = false;
-  let pageSize = byTrophies ? 200 : requestedLimit;
-  let lowestTrophies = Infinity;
-  let lowestLegendTrophies = Infinity;
   let after = '';
   for (;;) {
     checkCurrent?.();
-    const params = new URLSearchParams({ limit: String(pageSize) });
+    const params = new URLSearchParams({ limit: String(legendLeaderboardLimit) });
     if (after) params.set('after', after);
     let items;
     let next;
@@ -1326,10 +1305,6 @@ export async function fetchLegendLeaderboard(
       items = data.items;
       next = data.paging?.cursors?.after;
     } catch (error) {
-      if (!after && pageSize > 200 && error.status === 400) {
-        pageSize = 200;
-        continue;
-      }
       if (after && error.status !== 403) { paginationInterrupted = true; break; }
       if (error.status === 404) throw clientError(404, '官方 API 暂未提供此地区的排行榜。');
       throw error;
@@ -1344,16 +1319,14 @@ export async function fetchLegendLeaderboard(
       const row = leaderboardRow(item);
       if (!row) continue;
       furthestRank = Math.max(furthestRank, row.rank);
-      if (!byTrophies && row.rank > requestedLimit) continue;
+      if (row.rank > legendLeaderboardLimit) continue;
       if ((allRows.get(row.playerTag)?.rank ?? Infinity) > row.rank) {
         allRows.set(row.playerTag, row);
-        lowestTrophies = Math.min(lowestTrophies, row.trophies);
       }
       const tierId = item.leagueTier?.id;
       if (tierId != null) hasTierData = true;
       if (tierId === legendOneTierId && (legendRows.get(row.playerTag)?.rank ?? Infinity) > row.rank) {
         legendRows.set(row.playerTag, row);
-        lowestLegendTrophies = Math.min(lowestLegendTrophies, row.trophies);
       }
     }
     if (!furthestRank) {
@@ -1361,27 +1334,15 @@ export async function fetchLegendLeaderboard(
       paginationInterrupted = true;
       break;
     }
-    // Players tied at the lower bound can continue onto the next official page.
-    const reachedTarget = byTrophies ? (hasTierData ? lowestLegendTrophies : lowestTrophies) < minTrophies
-      : allRows.size >= requestedLimit || furthestRank >= requestedLimit;
+    const reachedTarget = allRows.size >= legendLeaderboardLimit || furthestRank >= legendLeaderboardLimit;
     if (reachedTarget || typeof next !== 'string' || !next.trim()) break;
     if (seenCursors.has(next) || allRows.size === previousCount) { paginationInterrupted = true; break; }
     seenCursors.add(next);
     after = next;
   }
   const selected = hasTierData ? legendRows : allRows;
-  const rows = [...selected.values()].sort((a, b) => a.rank - b.rank);
-  const board = { location, requestedLimit, fetchedAt: new Date().toISOString(), rows, hasTierData, paginationInterrupted };
-  if (byTrophies) {
-    const lowest = hasTierData ? lowestLegendTrophies : lowestTrophies;
-    board.trophyScan = {
-      minTrophies, lowestTrophies: Number.isFinite(lowest) ? lowest : null,
-      status: paginationInterrupted ? 'interrupted' : lowest < minTrophies ? 'covered' : 'exhausted',
-    };
-  } else if (rows.length > requestedLimit) {
-    rows.length = requestedLimit;
-  }
-  return board;
+  const rows = [...selected.values()].sort((a, b) => a.rank - b.rank).slice(0, legendLeaderboardLimit);
+  return { location, requestedLimit: legendLeaderboardLimit, fetchedAt: new Date().toISOString(), rows, hasTierData, paginationInterrupted };
 }
 
 export async function fetchLegendLocations(

@@ -42,7 +42,7 @@ test("legend workbook round trips an independently readable 200-player Excel ran
   const expected = snapshot(200);
   await writeLegendWorkbook(file, { ...expected, board: { ...expected.board, token: "must-not-be-stored" },
     entries: expected.entries.map(entry => ({ ...entry, battleLog: "must-not-be-stored" })) });
-  assert.deepEqual(await readLegendWorkbook(file), expected);
+  assert.deepEqual(await readLegendWorkbook(file, 200), expected);
   const book = new ExcelJS.Workbook();
   await book.xlsx.readFile(file);
   assert.deepEqual(book.worksheets.map(ws => ws.name), ["榜单信息", "玩家排名", "两日战绩", "流派明细"]);
@@ -64,11 +64,12 @@ test("legend workbook round trips an independently readable 200-player Excel ran
   assert.deepEqual(await readdir(join(dir, "cache")), ["global.xlsx"]);
 });
 
-test("a 10,000-player board with multiple strategies per player round trips through XLSX streams", async t => {
+test("the current leaderboard skips a legacy 10,000-player workbook and leaves the file readable", async t => {
   const dir = await directory(t);
   const file = join(dir, "board10000.xlsx");
   const expected = snapshot(10000);
   await writeLegendWorkbook(file, expected);
+  assert.equal(await readLegendWorkbook(file, 200), null);
   assert.deepEqual(await readLegendWorkbook(file), expected);
 });
 

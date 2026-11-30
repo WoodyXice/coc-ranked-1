@@ -1,9 +1,8 @@
 import { join } from "node:path";
-import { legendBoardLocation } from "../collector.mjs";
+import { legendBoardLocation, legendLeaderboardLimit } from "../collector.mjs";
 import { legendDayNumber } from "../insights.mjs";
 
-// One replaceable workbook per location. Changing the requested depth reuses
-// overlapping players without accumulating a file for every typed limit.
+// One current leaderboard workbook per location.
 export function createLegendSnapshots({ directory, generation, read, write, now = Date.now }) {
   const locations = new Map();
   let timer, writing;
@@ -32,7 +31,8 @@ export function createLegendSnapshots({ directory, generation, read, write, now 
     const state = locationState(location);
     if (!state.loaded) {
       state.loading ??= read(state.file).then(saved => {
-        if (saved?.board?.cacheGeneration === generation && saved.board.location === legendBoardLocation(location)
+        if (saved?.board?.cacheGeneration === generation && saved.board.requestedLimit === legendLeaderboardLimit
+            && saved.board.location === legendBoardLocation(location)
             && today(Date.parse(saved.board.fetchedAt))) install(state, saved.board, saved.entries);
       }).catch(() => {}).finally(() => { state.loaded = true; state.loading = null; });
       await state.loading;
@@ -64,7 +64,7 @@ export function createLegendSnapshots({ directory, generation, read, write, now 
       state.entries.set(playerTag, { playerTag, metrics, checkedAt });
       state.dirty = true;
       if (first && state.entries.size === state.members.size) void flush();
-      else schedule(state.members.size > 1000 ? 60_000 : 15_000);
+      else schedule(15_000);
     }
   }
   function hasWork() {

@@ -161,7 +161,7 @@ async function* readSheets(path) {
   }
 }
 
-export async function readLegendWorkbook(path) {
+export async function readLegendWorkbook(path, expectedLimit) {
   try {
     const seen = new Set();
     let info, legacyStyles;
@@ -182,6 +182,7 @@ export async function readLegendWorkbook(path) {
           requireValid(expected.every((title, i) => title === cells[i]));
         } else if (name === "榜单信息") {
           requireValid(n === 2 && [1, version].includes(cells[0]));
+          if (expectedLimit != null && cells[2] !== expectedLimit) return null;
           info = cells;
         } else if (name === "玩家排名") {
           const [rank, playerTag, playerName, trophies, previousRank, townHallLevel, clanName, clanTag] = cells;

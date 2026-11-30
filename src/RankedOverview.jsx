@@ -8,14 +8,6 @@ const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFracti
 const netScore = new Intl.NumberFormat("zh-CN", { signDisplay: "exceptZero", maximumFractionDigits: 1 });
 const count = new Intl.NumberFormat("zh-CN");
 
-function subsetMetrics(entries, rows) {
-  const subset = new Map();
-  for (const { playerTag } of rows) {
-    if (entries.has(playerTag)) subset.set(playerTag, entries.get(playerTag));
-  }
-  return subset;
-}
-
 function bestPlayer(rows, metricsByTag, metric, sample) {
   let best;
   for (const player of rows) {
@@ -40,51 +32,43 @@ function Metric({ label, value, name, sample, onClick }) {
   </Element>;
 }
 
-export default function RankedOverview({ rows, filteredRows = rows, scoped = false, coverageLabel = "战报", rangeSummary, strategies,
-  metricsByTag, metricStatuses, chartScope, mapSelection, cacheStatus, board, waiting, pending, unavailable,
-  accountLoading, enabled, onRefresh, onOpenVillages, onLookupPlayer, onOpenStrategies, scopeControl, emptyMessage, limit = 200 }) {
+export default function RankedOverview({ rows, strategies, metricsByTag, metricStatuses, chartScope, mapSelection, cacheStatus, board, waiting, pending, unavailable,
+  accountLoading, enabled, onRefresh, onOpenVillages, onLookupPlayer, onOpenStrategies }) {
   const byUsage = useMemo(() => strategies.toSorted((a, b) => b.scoredCount - a.scoredCount || b.playerCount - a.playerCount
     || a.strategy.localeCompare(b.strategy, "zh-CN")), [strategies]);
   const recognized = byUsage.reduce((total, entry) => total + entry.scoredCount, 0);
   const popular = byUsage[0];
-  const stars = useMemo(() => bestPlayer(filteredRows, metricsByTag, "threeStarRate", "attackCount"), [filteredRows, metricsByTag]);
-  const net = useMemo(() => bestPlayer(filteredRows, metricsByTag, "averageDailyNet", "completedDays"), [filteredRows, metricsByTag]);
-  const scopedMetrics = useMemo(() => subsetMetrics(metricsByTag, filteredRows), [metricsByTag, filteredRows]);
-  const scopedStatuses = useMemo(() => subsetMetrics(metricStatuses, filteredRows), [metricStatuses, filteredRows]);
+  const stars = useMemo(() => bestPlayer(rows, metricsByTag, "threeStarRate", "attackCount"), [rows, metricsByTag]);
+  const net = useMemo(() => bestPlayer(rows, metricsByTag, "averageDailyNet", "completedDays"), [rows, metricsByTag]);
   const fallback = board.data?.hasTierData === false;
-  const period = board.data?.resetAt ? "前两个已结束联赛日" : "近两个联赛日";
 
   let status;
   if (accountLoading) status = "正在读取本机设置…";
   else if (!enabled) status = "查询全球榜需要开发者 API 令牌。";
   else if (board.status === "error") status = board.error;
   else if (waiting) status = rows.length ? "正在更新全球榜…" : "正在读取全球榜…";
-  else if (!rows.length) status = emptyMessage || "本次榜单没有成员。";
-  else if (filteredRows.length && !pending && !unavailable && !popular && !stars && !net) status = `${period}暂无有效攻防记录。`;
+  else if (!rows.length) status = "本次榜单没有成员。";
+  else if (!pending && !unavailable && !popular && !stars && !net) status = "近两个联赛日暂无有效攻防记录。";
 
   return <section className="ranked-overview" aria-label="全球榜总览">
     <header className="overview-header"><div>
       <h2>{fallback ? "官方全球杯数榜" : "传奇 I · 全球榜"}</h2>
-      <p>{period}{board.data && <>
+      <p>近两个联赛日{board.data && <>
         <span> · 榜单实收 {count.format(rows.length)} 人</span>
-        <span> · {coverageLabel} {count.format(scopedMetrics.size)} / {count.format(filteredRows.length)} 人{pending ? "（收集中）" : ""}</span>
+        <span> · 战报 {count.format(metricsByTag.size)} / {count.format(rows.length)} 人{pending ? "（收集中）" : ""}</span>
         {cacheStatus && <span> · {cacheStatus}</span>}
         {unavailable > 0 && <span> · {count.format(unavailable)} 人暂缺</span>}
       </>}{board.data?.fetchedAt && <><span> · </span><time dateTime={board.data.fetchedAt}>{formatTime(board.data.fetchedAt)}（北京时间）</time></>}</p>
     </div><div className="overview-tools">
-      {scopeControl}
       {enabled && <button type="button" disabled={waiting} onClick={onRefresh}>刷新</button>}
     </div></header>
-    {board.data && (board.data.paginationInterrupted || rows.length < limit) && <p className="overview-status" role="status">
-      {board.data.paginationInterrupted
-        ? board.data.resetAt ? "采样时榜单分页中断，快照保留了已取得的玩家。" : "榜单分页中断，已保留取得的玩家，可点刷新重试。"
-        : `本次榜单实际取得 ${count.format(rows.length)} 名玩家。`}
+    {board.data?.paginationInterrupted && <p className="overview-status" role="status">
+      榜单分页中断，已保留取得的玩家，可点刷新重试。
     </p>}
     {status && <div className="overview-status" role={board.status === "error" ? "alert" : "status"}>{status}
       {!accountLoading && !enabled && onOpenVillages && <button type="button" onClick={onOpenVillages}>管理村庄与令牌</button>}
     </div>}
-    {rangeSummary}
-    {(!scoped || filteredRows.length > 0) && <div className="overview-readings">
+    <div className="overview-readings">
         <Metric label="流派出场率最高" value={popular && percent.format(popular.scoredCount / recognized)}
           name={popular?.strategy} sample={popular && `${count.format(popular.scoredCount)} / ${count.format(recognized)} 场已识别进攻`}
           onClick={popular && onOpenStrategies} />
@@ -96,10 +80,10 @@ export default function RankedOverview({ rows, filteredRows = rows, scoped = fal
           name={net && (net.player.playerName || net.player.playerTag)}
           sample={net && `杯/日 · ${net.stats.completedDays} 个完整联赛日`}
           onClick={net && onLookupPlayer && (() => onLookupPlayer(net.player.playerTag))} />
-    </div>}
+    </div>
     <Fragment key={chartScope}>
-      {!!filteredRows.length && <StrategyNetwork rows={filteredRows} strategies={byUsage} metricsByTag={scopedMetrics}
-        metricStatuses={scopedStatuses} period={period} mapSelection={mapSelection} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
+      {!!rows.length && <StrategyNetwork rows={rows} strategies={byUsage} metricsByTag={metricsByTag}
+        metricStatuses={metricStatuses} mapSelection={mapSelection} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
       {!!byUsage.length && <OverviewStrategyChart strategies={byUsage} total={recognized}
         onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
     </Fragment>

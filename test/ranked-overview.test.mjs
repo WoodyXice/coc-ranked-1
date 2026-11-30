@@ -32,10 +32,10 @@ test("the overview keeps its network and strategy chart distinct as leaderboard 
 
   const rows = ["#P0", "#P1"].map((playerTag, i) => ({ playerTag, playerName: playerTag, rank: i + 1 }));
   const metrics = { strategies: [{ strategy: "龙流", count: 2, scoredCount: 2, threeStarCount: 1 }] };
-  for (const [limit, received] of [[200, 0], [200, 1], [200, 2], [1000, 2]]) {
+  for (const received of [0, 1, 2]) {
     const metricsByTag = new Map(rows.slice(0, received).map(row => [row.playerTag, metrics]));
     const html = renderToStaticMarkup(createElement(CheckedOverview, {
-      rows, limit, chartScope: `global:${limit}:20000`, board: { data: { hasTierData: true } }, enabled: true,
+      rows, chartScope: "global:20000", board: { data: { hasTierData: true } }, enabled: true,
       metricsByTag, metricStatuses: metricsByTag, strategies: legendStrategyLeaderboard(rows, metricsByTag),
     }));
     assert.equal(html.split('aria-label="玩家与流派关系图"').length - 1, 1);
@@ -45,17 +45,15 @@ test("the overview keeps its network and strategy chart distinct as leaderboard 
   const metricsByTag = new Map(rows.map(({ playerTag }, index) => [playerTag, {
     ...metrics, threeStarRate: index ? 0.5 : 1, attackCount: 2, averageDailyNet: index ? 30 : 60, completedDays: 1,
   }]));
-  const filteredRows = rows.slice(1);
-  const selected = { rows, filteredRows, scoped: true, coverageLabel: "本杯段战报", limit: 2, chartScope: "reset:5100",
-    board: { data: { hasTierData: true, resetAt: "2026-11-30T05:30:00.000Z" } }, enabled: true,
-    metricsByTag, metricStatuses: metricsByTag, strategies: legendStrategyLeaderboard(filteredRows, metricsByTag) };
-  const html = renderToStaticMarkup(createElement(CheckedOverview, selected));
-  assert.match(html, /前两个已结束联赛日/);
+  const html = renderToStaticMarkup(createElement(CheckedOverview, {
+    rows, chartScope: "global:20000", board: { data: { hasTierData: true } }, enabled: true,
+    metricsByTag, metricStatuses: metricsByTag, strategies: legendStrategyLeaderboard(rows, metricsByTag),
+  }));
+  assert.match(html, /近两个联赛日/);
   assert.match(html, /榜单实收 2 人/);
-  assert.match(html, /本杯段战报 1 \/ 1 人/);
-  assert.match(html, />50%<\/strong>/);
-  assert.match(html, />\+30<\/strong>/);
-  assert.doesNotMatch(html, /#P0/);
-  const empty = renderToStaticMarkup(createElement(CheckedOverview, { ...selected, filteredRows: [], strategies: [] }));
-  assert.doesNotMatch(empty, /overview-readings|aria-label="玩家与流派关系图"/);
+  assert.match(html, /战报 2 \/ 2 人/);
+  assert.match(html, />100%<\/strong>/);
+  assert.match(html, />\+60<\/strong>/);
+  assert.match(html, />刷新<\/button>/);
+  assert.doesNotMatch(html, /榜单口径|杯数范围|名次范围|13:30 快照|>应用<\/button>/);
 });

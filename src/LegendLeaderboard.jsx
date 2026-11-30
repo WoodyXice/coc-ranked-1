@@ -3,35 +3,22 @@ import { compareRows, legendStrategyLeaderboard, nextLegendDayStart, sortLegendP
 import { CompactSort, scoreText, SortHeader } from "./Standings.jsx";
 import { formatTime } from "./battle-time.mjs";
 import { useLegendPlayerMetrics } from "./legend-player-metrics.jsx";
-import { SettlementSource, useLegendSettlements } from "./legend-settlement-view.jsx";
 import { createLegendRequestCache } from "./legend-request-cache.mjs";
 import RankedOverview from "./RankedOverview.jsx";
-import LeaderboardRangeControl, { LeaderboardRangeSummary } from "./TrophyBandFilter.jsx";
-import { filterLeaderboardRows } from "./trophy-bands.mjs";
 import "./legend-leaderboard.css";
 
 const emptyRows = [];
-function preferredNumber(key, fallback) {
-  try {
-    const value = Number(window.localStorage.getItem(key));
-    return Number.isSafeInteger(value) && value > 0 ? value : fallback;
-  } catch { return fallback; }
-}
-function savePreference(key, value) {
-  try { window.localStorage.setItem(key, String(value)); } catch { /* Session settings still apply. */ }
-}
 const playerColumns = [
   { key: "rank", label: "名次", ascendingFirst: true },
   { key: "playerName", label: "村庄", ascendingFirst: true },
   { key: "strategy", label: "常用流派", metric: true, ascendingFirst: true, className: "legend-metric-cell legend-strategy-value" },
-  { key: "threeStarRate", label: "三星率", metric: true, className: "legend-metric-cell", title: "所示联赛日的三星场次 ÷ 有效进攻场次" },
-  { key: "averageDailyAttack", label: "日均进攻杯", metric: true, className: "legend-metric-cell", title: "仅计有完整 8 场进攻杯数的日期" },
-  { key: "averageDailyNet", label: "日均净杯", metric: true, className: "legend-metric-cell", title: "仅计进攻和防守各有完整 8 场杯数的日期" },
+  { key: "threeStarRate", label: "三星率", metric: true, className: "legend-metric-cell", title: "近两个联赛日的三星场次 ÷ 有效进攻场次" },
+  { key: "averageDailyAttack", label: "日均进攻杯", metric: true, className: "legend-metric-cell", title: "近两个联赛日，仅计有完整 8 场进攻杯数的日期" },
+  { key: "averageDailyNet", label: "日均净杯", metric: true, className: "legend-metric-cell", title: "近两个联赛日，仅计进攻和防守各有完整 8 场杯数的日期" },
   { key: "clanName", label: "部落", ascendingFirst: true, className: "legend-clan-heading" },
   { key: "townHallLevel", label: "大本营", className: "legend-town-hall" },
   { key: "trophies", label: "当前杯数" },
 ];
-const settlementColumns = playerColumns.map(column => column.key === "trophies" ? { ...column, label: "快照杯数" } : column);
 
 const strategyColumns = [
   { key: "strategy", label: "流派", ascendingFirst: true },
@@ -45,12 +32,8 @@ async function loadLocations() {
   return locations.filter(({ id, name }) => Number.isSafeInteger(id) && id > 0 && typeof name === "string" && name.trim());
 }
 
-async function loadLeaderboard(key, force) {
-  const [location, size, floor] = key.split(":");
-  const board = await window.cocApp.fetchLegendLeaderboard({
-    location: location === "global" ? location : Number(location), limit: Number(size), force,
-    ...(floor !== undefined && { minTrophies: Number(floor) }),
-  });
+async function loadLeaderboard(location, force) {
+  const board = await window.cocApp.fetchLegendLeaderboard({ location, force });
   if (!Array.isArray(board?.rows)) throw new Error("官方接口未返回榜单数据。");
   return board;
 }
@@ -94,9 +77,9 @@ function PlayerLink({ player, onLookupPlayer }) {
     aria-label={`查询村庄 ${name} ${player.playerTag}`} onClick={() => onLookupPlayer(player.playerTag)}>{name}</button>;
 }
 
-function LegendMetrics({ result, compact = false, frozen }) {
+function LegendMetrics({ result, compact = false }) {
   const stats = result?.metrics;
-  const unavailable = frozen ? "这份快照暂缺战报" : result ? "暂未取得近期战报" : "滚动到附近时查询近期战报";
+  const unavailable = result ? "暂未取得近期战报" : "滚动到附近时查询近期战报";
   const values = [
     {
       className: "legend-strategy-value", label: "常用流派", value: stats?.strategy || "—",
@@ -139,7 +122,7 @@ function LegendMetrics({ result, compact = false, frozen }) {
     key={metric.label} title={metric.title}>{metricValue(metric)}</td>);
 }
 
-function PlayerTable({ label, rows, statuses, sort, onSort, observeRow, selectedTag, onLookupPlayer, frozen }) {
+function PlayerTable({ label, rows, statuses, sort, onSort, observeRow, selectedTag, onLookupPlayer }) {
   return <div className="legend-table-card">
     <table className="legend-table legend-player-table" aria-label={label}>
       <colgroup>
@@ -150,7 +133,7 @@ function PlayerTable({ label, rows, statuses, sort, onSort, observeRow, selected
         <col className="legend-metric-column legend-daily-net-column" />
         <col className="legend-clan-column" /><col className="legend-town-hall-column" /><col className="legend-trophy-column" />
       </colgroup>
-      <thead><tr>{(frozen ? settlementColumns : playerColumns).map((column) =>
+      <thead><tr>{playerColumns.map((column) =>
         <SortHeader key={column.key} column={column} sort={sort} onSort={onSort} />)}</tr></thead>
       <tbody>{rows.map((row) => {
         const own = row.playerTag === selectedTag;
@@ -164,9 +147,9 @@ function PlayerTable({ label, rows, statuses, sort, onSort, observeRow, selected
             <small title={metrics?.stale ? formatTime(new Date(metrics.checkedAt).toISOString()) : undefined}>
               {[row.playerTag, own && "当前村庄", metrics?.stale && (metrics.refreshFailed ? "缓存 · 更新暂缺" : "缓存")].filter(Boolean).join(" · ")}</small>
             <small className="legend-compact-clan">{[clan, row.townHallLevel && `${row.townHallLevel} 本`].filter(Boolean).join(" · ")}</small>
-            <LegendMetrics result={metrics} frozen={frozen} compact />
+            <LegendMetrics result={metrics} compact />
           </th>
-          <LegendMetrics result={metrics} frozen={frozen} />
+          <LegendMetrics result={metrics} />
           <td className="legend-clan-name" title={clan}>{clan || "—"}</td>
           <td className="legend-town-hall">{scoreText(row.townHallLevel)}</td>
           <td className="legend-trophy-score">{scoreText(row.trophies)}</td>
@@ -208,42 +191,19 @@ function StrategyTable({ label, strategies, sort, onSort, onLookupPlayer }) {
   </div>;
 }
 
-function PagedPlayers({ rows, ...props }) {
-  const [selectedPage, setPage] = useState(1);
-  const pageSize = 100;
-  if (rows.length <= 200) return <PlayerTable rows={rows} {...props} />;
-  const pages = Math.ceil(rows.length / pageSize);
-  const current = Math.min(selectedPage, pages);
-  return <>
-    <nav className="legend-pages" aria-label="榜单分页">
-      <button type="button" disabled={current === 1} onClick={() => setPage(current - 1)}>上一页</button>
-      <select aria-label="榜单页码" value={current} onChange={event => setPage(Number(event.target.value))}>
-        {Array.from({ length: pages }, (_, i) => <option key={i} value={i + 1}>第 {i + 1} / {pages} 页</option>)}
-      </select>
-      <button type="button" disabled={current === pages} onClick={() => setPage(current + 1)}>下一页</button>
-    </nav>
-    <PlayerTable rows={rows.slice((current - 1) * pageSize, current * pageSize)} {...props} />
-  </>;
-}
-
 export default function LegendLeaderboard({ scope, active = true, overview = false, hasDeveloperToken, accountLoading,
   selectedTag, selectedStanding, onBoardRows, onLookupPlayer, onOpenGlobal, onOpenVillages }) {
   const regional = scope === "regional";
   const headingId = useId();
   const regionId = useId();
-  const [selection, setSelection] = useState(() => ({
-    kind: "rank", min: 1, max: regional ? 200 : preferredNumber("legend-global-limit", 200),
-  }));
-  const byCups = selection.kind === "cups";
-  const limit = byCups ? 200 : selection.max;
-  const minTrophies = byCups ? selection.min : undefined;
-  const customRange = byCups || selection.min > 1;
   const [view, setView] = useState("players");
-  const [settlementDay, setSettlementDay] = useState(null);
-  const frozen = settlementDay !== null;
   const [playerSort, setPlayerSort] = useState({ key: "rank", ascending: true });
   const [strategySort, setStrategySort] = useState({ key: "threeStarRate", ascending: false });
-  const [chosenRegionId, chooseRegion] = useState(() => preferredNumber("legend-region", null));
+  const [chosenRegionId, chooseRegion] = useState(() => {
+    try {
+      return Number(window.localStorage.getItem("legend-region")) || null;
+    } catch { return null; }
+  });
   const enabled = hasDeveloperToken && !accountLoading;
   const [locations, refreshLocations] = useLegendRequest(regional && enabled ? "locations" : null, active, loadLocations);
   const countries = locations.data ?? emptyRows;
@@ -251,70 +211,46 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
     ?? countries.find(({ countryCode }) => countryCode === "CN")
     ?? countries[0];
   const location = !enabled ? null : regional ? region?.id ?? null : "global";
-  const requestKey = location === null ? null : [location, limit, minTrophies].filter(value => value !== undefined).join(":");
-  const [live, refreshBoard] = useLegendRequest(requestKey, active && !frozen, loadLeaderboard, overview);
-  const [settlement, refreshSettlement] = useLegendSettlements(location, limit, settlementDay, active && enabled, !frozen && !byCups);
-  const board = frozen ? settlement : live;
+  const [board, refreshBoard] = useLegendRequest(location, active, loadLeaderboard, overview);
   const activeQuery = regional && !region ? locations : board;
   const waiting = enabled && (activeQuery.status === "idle" || activeQuery.status === "loading");
   const rows = board.data?.rows ?? emptyRows;
   useLayoutEffect(() => { onBoardRows?.(rows); }, [onBoardRows, rows]);
-  const filteredRows = useMemo(() => filterLeaderboardRows(rows, selection), [rows, selection]);
   const strategyView = view === "strategies";
-  const loadAll = overview || strategyView || customRange || playerColumns.some((column) => column.key === playerSort.key && column.metric);
+  const loadAll = overview || strategyView || playerColumns.some((column) => column.key === playerSort.key && column.metric);
   const hasTier = board.data?.hasTierData === true;
-  const liveMetrics = useLegendPlayerMetrics(frozen ? emptyRows : filteredRows, {
-    active: active && enabled && !frozen, location, loadAll, limit, minTrophies,
-    refreshKey: live.data?.fetchedAt, cachedMetrics: live.data?.cachedMetrics,
+  const { statuses, observeRow, day, pendingCount, staleCount, staleFailedCount } = useLegendPlayerMetrics(rows, {
+    active: active && enabled, location, loadAll,
+    refreshKey: board.data?.fetchedAt, cachedMetrics: board.data?.cachedMetrics,
   });
-  const frozenMetrics = useMemo(() => new Map((settlement.data?.cachedMetrics ?? []).map(entry => [entry.playerTag, entry])), [settlement.data]);
-  const { observeRow, staleCount, staleFailedCount } = liveMetrics;
-  const statuses = frozen ? frozenMetrics : liveMetrics.statuses;
-  const chartScope = `${location}:${frozen ? board.data?.resetAt : liveMetrics.day}:${selection.kind}:${selection.min}:${selection.max}`;
+  const chartScope = `${location}:${day}`;
   const mapSelection = useMemo(() => ({ mode: "overlap", pair: [], single: [] }), [chartScope]);
   const metricsByTag = useMemo(() => new Map([...statuses].filter(([, entry]) => entry.metrics)
     .map(([tag, entry]) => [tag, entry.metrics])), [statuses]);
-  const rangeSummary = board.data && <LeaderboardRangeSummary rows={rows} filteredRows={filteredRows}
-    range={selection} metricsByTag={metricsByTag} trophyScan={board.data.trophyScan} frozen={frozen} />;
   const players = useMemo(() => {
     if (overview || strategyView) return emptyRows;
-    return sortLegendPlayers(filteredRows, metricsByTag, playerSort.key, playerSort.ascending ? "asc" : "desc");
-  }, [filteredRows, metricsByTag, playerSort, strategyView, overview]);
-  const strategies = useMemo(() => overview || strategyView ? legendStrategyLeaderboard(filteredRows, metricsByTag) : emptyRows,
-    [filteredRows, metricsByTag, strategyView, overview]);
-  const received = frozen ? filteredRows.filter(row => metricsByTag.has(row.playerTag)).length : metricsByTag.size;
-  const unavailable = frozen && !board.data?.collecting ? filteredRows.length - received
-    : filteredRows.filter(row => statuses.has(row.playerTag) && !metricsByTag.has(row.playerTag)).length;
-  const metricsPending = frozen ? Boolean(board.data?.collecting && received < filteredRows.length) : liveMetrics.pendingCount > 0;
-  const cacheStatus = frozen ? "13:30 换日快照" : [board.data?.fromWorkbook && "本地榜单", staleCount > 0 && `${staleCount} 人沿用缓存`,
+    return sortLegendPlayers(rows, metricsByTag, playerSort.key, playerSort.ascending ? "asc" : "desc");
+  }, [rows, metricsByTag, playerSort, strategyView, overview]);
+  const strategies = useMemo(() => overview || strategyView ? legendStrategyLeaderboard(rows, metricsByTag) : emptyRows,
+    [rows, metricsByTag, strategyView, overview]);
+  const unavailable = statuses.size - metricsByTag.size;
+  const metricsPending = pendingCount > 0;
+  const cacheStatus = [board.data?.fromWorkbook && "本地榜单", staleCount > 0 && `${staleCount} 人沿用缓存`,
     staleFailedCount > 0 && `${staleFailedCount} 人更新暂缺`].filter(Boolean).join(" · ");
   const ownInTable = selectedTag && rows.some((row) => row.playerTag === selectedTag);
   const profileRank = Number.isSafeInteger(selectedStanding?.rank) && selectedStanding.rank > 0 ? selectedStanding.rank : null;
   const profileTrophies = selectedStanding?.trophies;
-  const showProfile = !frozen && !customRange && !regional && selectedTag && !ownInTable && (profileRank !== null || Number.isFinite(profileTrophies));
+  const showProfile = !regional && selectedTag && !ownInTable && (profileRank !== null || Number.isFinite(profileTrophies));
   const range = regional ? "地区" : "全球";
   const heading = board.data?.hasTierData === false ? `官方${range}杯数榜` : hasTier ? `传奇 I ${range}榜` : `${range}排行榜`;
-  const scopeControl = enabled && location != null && <>
-    <SettlementSource days={settlement.days} day={settlementDay} onChange={setSettlementDay} />
-    <LeaderboardRangeControl range={selection} onApply={next => {
-      setSelection(next);
-      if (!regional && !frozen && next.kind === "rank") savePreference("legend-global-limit", next.max);
-    }} />
-  </>;
-
   function refresh() {
     if (regional && !region) refreshLocations();
-    else if (frozen) refreshSettlement();
     else refreshBoard();
   }
-  const emptySnapshot = frozen && !board.data ? "尚无该联赛日的 13:30 快照。可选择其他日期或实时榜单，自动采样需要软件在换日时段运行。" : "";
 
-  if (overview) return <RankedOverview rows={rows} filteredRows={filteredRows} rangeSummary={rangeSummary}
-    coverageLabel={byCups ? "本杯段战报" : customRange ? "范围内战报" : "战报"} scoped={customRange}
-    strategies={strategies} metricsByTag={metricsByTag}
+  if (overview) return <RankedOverview rows={rows} strategies={strategies} metricsByTag={metricsByTag}
     metricStatuses={statuses} chartScope={chartScope} mapSelection={mapSelection} cacheStatus={cacheStatus}
-    board={board} waiting={waiting} pending={metricsPending} unavailable={unavailable} scopeControl={scopeControl}
-    limit={byCups ? 0 : limit} emptyMessage={emptySnapshot}
+    board={board} waiting={waiting} pending={metricsPending} unavailable={unavailable}
     accountLoading={accountLoading} enabled={enabled} onRefresh={refresh}
     onOpenVillages={onOpenVillages} onLookupPlayer={onLookupPlayer}
     onOpenStrategies={() => { setView("strategies"); onOpenGlobal?.(); }} />;
@@ -334,12 +270,11 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
           </div>
           {board.data && <p className="legend-board-meta">
             <span>{scoreText(rows.length)} 名玩家</span>
-            <span title="北京时间每日 13:00 换日">{frozen ? "前两个已结束联赛日" : "近两个联赛日"}</span>
+            <span title="今日和上一个联赛日，北京时间每日 13:00 换日">近两个联赛日</span>
             {board.data.fetchedAt && <time dateTime={board.data.fetchedAt}>更新于 {formatTime(board.data.fetchedAt)}（北京时间）</time>}
             {cacheStatus && <span>{cacheStatus}</span>}
             {board.data.hasTierData === false && <span>接口未返回段位</span>}
-            {board.data.paginationInterrupted ? <span>{frozen ? "采样时榜单分页中断" : "榜单分页中断，可刷新重试"}</span>
-              : !byCups && !regional && rows.length < limit && <span>已显示实收名单</span>}
+            {board.data.paginationInterrupted && <span>榜单分页中断，可刷新重试</span>}
           </p>}
         </div>
         <div className="legend-board-controls">
@@ -347,16 +282,14 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
             <select id={regionId} value={region.id} onChange={event => {
               const id = Number(event.target.value);
               chooseRegion(id);
-              savePreference("legend-region", id);
+              try { window.localStorage.setItem("legend-region", String(id)); } catch { /* Keep the selection for this session. */ }
             }}>
               {countries.map((item) => <option key={item.id} value={item.id}>{regionName(item)}</option>)}
             </select>
           </label>}
-          {scopeControl}
           <button type="button" disabled={!enabled || waiting} onClick={refresh}>刷新榜单</button>
         </div>
       </header>
-      {rangeSummary}
 
       {showProfile && <dl className="legend-player-summary" aria-label="当前村庄个人资料">
         <div><dt>当前村庄</dt><dd>{selectedTag}</dd></div>
@@ -368,25 +301,25 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
       {activeQuery.status === "error" && rows.length > 0 && <p className="legend-board-message legend-board-error" role="alert">
         刷新失败，保留上次结果。{activeQuery.error}
       </p>}
-      {filteredRows.length > 0 && !strategyView && <CompactSort columns={frozen ? settlementColumns : playerColumns} sort={playerSort} onSort={setPlayerSort} />}
+      {rows.length > 0 && !strategyView && <CompactSort columns={playerColumns} sort={playerSort} onSort={setPlayerSort} />}
       {loadAll && (metricsPending || unavailable > 0) && <p className="legend-board-message legend-metric-coverage" role="status">
-        {metricsPending && "正在读取战报 · "}已取得 {received}/{filteredRows.length} 人
+        {metricsPending && "正在读取战报 · "}已取得 {metricsByTag.size}/{rows.length} 人
         {unavailable > 0 && ` · ${unavailable} 人暂缺`}
       </p>}
-      {rows.length > 0 && !filteredRows.length ? null : filteredRows.length > 0 && strategyView ? (
+      {rows.length > 0 && strategyView ? (
         strategies.length ? <StrategyTable label={`${range}流派排行`} strategies={strategies}
           sort={strategySort} onSort={setStrategySort} onLookupPlayer={onLookupPlayer} />
           : <div className="empty-card" role="status"><p>{metricsPending ? "正在汇总各流派的进攻记录…"
             : "近两个联赛日暂无已识别流派的有效进攻记录。"}</p></div>
       ) : players.length ? (
-        <PagedPlayers key={`${chartScope}:${playerSort.key}:${playerSort.ascending}`} label={`${range}排名表`} rows={players} statuses={statuses} observeRow={frozen ? undefined : observeRow}
-          selectedTag={selectedTag} sort={playerSort} onSort={setPlayerSort} onLookupPlayer={onLookupPlayer} frozen={frozen} />
+        <PlayerTable label={`${range}排名表`} rows={players} statuses={statuses} observeRow={observeRow}
+          selectedTag={selectedTag} sort={playerSort} onSort={setPlayerSort} onLookupPlayer={onLookupPlayer} />
       ) : (
         <div className="empty-card" role={activeQuery.status === "error" ? "alert" : "status"}>
           <p>{accountLoading ? "正在读取本机设置…" : !enabled ? "在「管理令牌」保存开发者 API 令牌，即可查询榜单。"
             : activeQuery.status === "error" ? activeQuery.error
             : waiting ? regional && !region ? "正在查询可用地区…" : "正在查询榜单…"
-            : regional && !region ? "官方接口本次未返回可用地区。" : emptySnapshot || "官方接口本次未返回榜单成员。"}</p>
+            : regional && !region ? "官方接口本次未返回可用地区。" : "官方接口本次未返回榜单成员。"}</p>
         </div>
       )}
     </section>
