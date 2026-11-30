@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { legendDayNumber, nextLegendDayStart } from "../insights.mjs";
 import { applyLegendMetricResults, legendMetricView, nextLegendMetricBatch, restoredLegendMetrics } from "./legend-metric-batch.mjs";
 
-export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loadAll, limit = 200, cachedMetrics }) {
+export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loadAll, limit = 200, cachedMetrics, targetRows = rows }) {
   const [boards, setBoards] = useState(() => new Map());
   const [nearby, setNearby] = useState(new Set());
   const observer = useRef(null);
@@ -19,7 +19,7 @@ export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loa
   }, [active, day]);
 
   // Hold the freshness cutoff for one pass, including slow batches in a large leaderboard.
-  const asOf = useMemo(() => Date.now(), [active, location, refreshKey, loadAll, nearby, day, expiryRevision]);
+  const asOf = useMemo(() => Date.now(), [active, location, refreshKey, loadAll, targetRows, nearby, day, expiryRevision]);
   const saved = useMemo(() => restoredLegendMetrics(cachedMetrics, Date.now()), [cachedMetrics, day]);
   const view = useMemo(() => legendMetricView(rows, boards.get(location), saved, asOf, refreshKey),
     [rows, boards, location, saved, asOf, refreshKey]);
@@ -73,7 +73,7 @@ export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loa
 
     const nearTags = new Set([...nearby].map((node) => node.dataset.playerTag));
     const candidates = loadAll || typeof IntersectionObserver !== "function"
-      ? rows : rows.filter(({ playerTag }) => nearTags.has(playerTag));
+      ? targetRows : targetRows.filter(({ playerTag }) => nearTags.has(playerTag));
     const requestDay = legendDayNumber(Date.now());
     const tags = nextLegendMetricBatch(candidates, view.settled, boards.get(location), requestDay, saved);
     if (!tags.length) {
@@ -101,8 +101,10 @@ export function useLegendPlayerMetrics(rows, { active, refreshKey, location, loa
 
     void Promise.resolve().then(() => api.fetchLegendPlayerMetrics({ location, limit, playerTags: tags, progressive: true }))
       .then(finish, () => finish(null));
-  }, [active, loadAll, location, limit, nearby, refreshKey, rows, view, boards, saved]);
+  }, [active, loadAll, location, limit, nearby, refreshKey, targetRows, view, boards, saved]);
 
-  const { statuses, pendingCount, staleCount, staleFailedCount } = view;
+  const { statuses, staleCount, staleFailedCount } = view;
+  const pendingCount = targetRows === rows ? view.pendingCount : targetRows.reduce(
+    (count, { playerTag }) => count + Number(!view.settled.has(playerTag)), 0);
   return { statuses, pendingCount, staleCount, staleFailedCount, observeRow, day };
 }

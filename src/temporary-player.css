@@ -149,8 +149,7 @@
   margin: 0;
   font-size: 13px;
 }
-.temporary-weekly-ranking { margin-top: 14px; }
-.temporary-weekly-ranking .group-view-tabs { margin-bottom: 8px; }
+.village-report > .legend-player-profile { margin: 0 0 16px; }
 .temporary-ranking-controls {
   display: flex;
   flex-wrap: wrap;

@@ -41,4 +41,21 @@ test("the overview keeps its network and strategy chart distinct as leaderboard 
     assert.equal(html.split('aria-label="玩家与流派关系图"').length - 1, 1);
     assert.equal(html.split('aria-label="流派统计"').length - 1, received ? 1 : 0);
   }
+
+  const metricsByTag = new Map(rows.map(({ playerTag }, index) => [playerTag, {
+    ...metrics, threeStarRate: index ? 0.5 : 1, attackCount: 2, averageDailyNet: index ? 30 : 60, completedDays: 1,
+  }]));
+  const filteredRows = rows.slice(1);
+  const selected = { rows, filteredRows, selectedBand: 5100, limit: 2, chartScope: "reset:5100",
+    board: { data: { hasTierData: true, resetAt: "2026-11-30T05:30:00.000Z" } }, enabled: true,
+    metricsByTag, metricStatuses: metricsByTag, strategies: legendStrategyLeaderboard(filteredRows, metricsByTag) };
+  const html = renderToStaticMarkup(createElement(CheckedOverview, selected));
+  assert.match(html, /前两个已结束联赛日/);
+  assert.match(html, /榜单实收 2 人/);
+  assert.match(html, /本杯段战报 1 \/ 1 人/);
+  assert.match(html, />50%<\/strong>/);
+  assert.match(html, />\+30<\/strong>/);
+  assert.doesNotMatch(html, /#P0/);
+  const empty = renderToStaticMarkup(createElement(CheckedOverview, { ...selected, filteredRows: [], strategies: [] }));
+  assert.doesNotMatch(empty, /overview-readings|aria-label="玩家与流派关系图"/);
 });

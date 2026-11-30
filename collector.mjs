@@ -1091,7 +1091,7 @@ async function fetchRecentPlayerReport(request, member, week, player) {
 
 export async function fetchRankedReport({
   playerTag: rawTag, token: rawToken, week = '', groupTag: rawGroup = '',
-  snapshots, fetchImpl = globalThis.fetch, requestIntervalMs = 100, includeBattleViews = false,
+  snapshots, fetchImpl = globalThis.fetch, requestIntervalMs = 100, includeBattleViews = false, currentOnly = false, now = new Date(),
 } = {}) {
   const playerTag = normalizeTag(rawTag);
   const requestedGroup = normalizeTag(rawGroup);
@@ -1108,7 +1108,11 @@ export async function fetchRankedReport({
 
   const request = apiRequest(token, fetchImpl, requestIntervalMs);
   const player = await request(playerPath(playerTag));
-  const league = findLeagueGroup(player, week, requestedGroup);
+  const league = findLeagueGroup(player, week, requestedGroup, { currentOnly });
+  const livePersonal = currentOnly && includeBattleViews && !requestedGroup;
+  if (livePersonal && (player.leagueTier?.id === legendOneTierId || !league)) {
+    return currentPersonalReport(request, playerTag, player, now);
+  }
   const noWeeklyGroup = !normalizeTag(player.currentLeagueGroupTag)
     && (['#0', '0'].includes(player.currentLeagueGroupTag) || player.leagueTier?.id === legendOneTierId);
   if (includeBattleViews && !requestedGroup && noWeeklyGroup && (!week || !league)) {
@@ -1118,8 +1122,17 @@ export async function fetchRankedReport({
   }
   if (!league) throw clientError(404, '该玩家在所选周未返回排位小组。官方玩家资料仅提供当前及上一届小组。');
   const scoped = (tag) => request(groupBattlePath(league.groupTag, league.seasonId, tag));
-  const group = await scoped(playerTag);
+  let group;
+  try {
+    group = await scoped(playerTag);
+  } catch (error) {
+    if (livePersonal && error.status === 404) return currentPersonalReport(request, playerTag, player, now);
+    throw error;
+  }
   const members = groupMembers(group);
+  if (livePersonal && !members.some((member) => member.playerTag === playerTag)) {
+    return currentPersonalReport(request, playerTag, player, now);
+  }
   const leagueTier = groupLeagueTier(request, player, playerTag, league);
 
   const weekStart = Date.parse(`${league.week}T05:00:00Z`);
@@ -1625,6 +1638,19 @@ export async function fetchTemporaryPlayer(
   if (!playerTag) throw clientError(400, '请输入有效的村庄标签。');
   const request = apiRequest(requiredApiToken(token), fetchImpl, requestIntervalMs);
   const player = await request(playerPath(playerTag));
+  return personalReportFromProfile(request, playerTag, player, now);
+}
+
+async function currentPersonalReport(request, playerTag, player, now) {
+  const { period, weekStart, profile, leagueTier, battleViews, weeklyLeaderboardStatus, history } =
+    await personalReportFromProfile(request, playerTag, player, now, { skipWeeklyGroup: true });
+  return {
+    source: 'api', week: weekStart, groupTag: '', standings: [], attacks: [], telemetry: { noWeeklyGroup: true },
+    period, profile, leagueTier, battleViews, weeklyLeaderboardStatus, recentHistory: history,
+  };
+}
+
+async function personalReportFromProfile(request, playerTag, player, now, { skipWeeklyGroup = false } = {}) {
   const playerName = typeof player.name === 'string' ? player.name.trim() : '';
   const clanName = typeof player.clan?.name === 'string' ? player.clan.name.trim() : '';
   const profile = {
@@ -1644,7 +1670,7 @@ export async function fetchTemporaryPlayer(
   const start = Date.parse(`${weekStart}T05:00:00Z`);
   const end = Math.min(start + 7 * day, epoch + 1);
   const confirmedLegend = leagueTier?.id === legendOneTierId;
-  const league = confirmedLegend ? null : findLeagueGroup(player, weekStart, undefined, { currentOnly: true });
+  const league = confirmedLegend || skipWeeklyGroup ? null : findLeagueGroup(player, weekStart, undefined, { currentOnly: true });
   let logAvailable = true;
   const [logs, weekly] = await Promise.all([
     requestBattleLog(request, playerTag).catch((error) => {

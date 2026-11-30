@@ -1,6 +1,6 @@
 import { isIPv4 } from "node:net";
 import { classifyBattleArmy, getReport, sampleData } from "../analytics.mjs";
-import { buildGroupedPlayerReport, createLegendBattleLogCollector, decodeArmyShareCode, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
+import { buildGroupedPlayerReport, createLegendBattleLogCollector, decodeArmyShareCode, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, mergePlayerHistory, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
 import { legendPlayerMetrics } from "../insights.mjs";
 
 const hour = 3_600_000;
@@ -57,11 +57,11 @@ function classifyGroupBattles(groupBattles, ownViews) {
   ]));
 }
 
-export function createLegendMetricsCollector(token) {
-  const collect = createLegendBattleLogCollector({ token });
+export function createLegendMetricsCollector(token, asOf) {
+  const collect = createLegendBattleLogCollector({ token }, { now: asOf });
   return async (playerTag, archive) => {
     const history = await collect({ playerTag, archive });
-    return legendPlayerMetrics({ ...history, attacks: withStrategies(history.attacks) });
+    return legendPlayerMetrics({ ...history, attacks: withStrategies(history.attacks) }, asOf);
   };
 }
 
@@ -73,6 +73,10 @@ function buildReport(raw) {
 
 export async function collectTemporaryPlayer(input, { playerHistory, ...requestOptions } = {}) {
   const result = await fetchTemporaryPlayer(input, requestOptions);
+  return attachPlayerHistory(result, playerHistory, true);
+}
+
+function attachPlayerHistory(result, playerHistory, save) {
   const recent = result.history;
   const weekly = result.weeklyLeaderboard;
   const coverage = (rows) => ({
@@ -86,8 +90,14 @@ export async function collectTemporaryPlayer(input, { playerHistory, ...requestO
   let historySaved = false;
   if (playerHistory) {
     try {
-      history = playerHistory.merge(result.battleViews.playerTag, recent, result.fetchedAt, weekly);
-      historySaved = true;
+      if (save) {
+        history = playerHistory.merge(result.battleViews.playerTag, recent, result.fetchedAt, weekly);
+        historySaved = true;
+      } else {
+        const stored = playerHistory.read(result.battleViews.playerTag);
+        history = mergePlayerHistory(recent, stored);
+        historySaved = stored.attacks.length + stored.defenses.length > 0;
+      }
     } catch {
       console.warn("Could not save the player battle history.");
     }
@@ -196,21 +206,35 @@ export async function collectGroupedPlayer(input) {
 export async function collectData({ playerTag, token } = {}, options = {}) {
   if (typeof playerTag !== "string" || !playerTag.trim()) throw new Error("请输入你的村庄 Tag。");
   if (typeof token !== "string" || !token.trim()) throw new Error("请输入 Supercell 开发者 API 令牌。");
-  const { now = new Date(), ...requestOptions } = options;
+  const { now = new Date(), playerHistory, ...requestOptions } = options;
   const raw = await fetchRankedReport({
     ...requestOptions,
     playerTag,
     token,
     week: rankedWeek(now),
+    currentOnly: true,
+    now,
     includeBattleViews: true,
   });
-  return buildReport(raw);
+  return withSavedPersonalHistory(raw, now.toISOString(), playerHistory, true);
+}
+
+function withSavedPersonalHistory(raw, fetchedAt, store, save) {
+  const payload = buildReport(raw);
+  if (!raw.battleViews?.personalOnly) return payload;
+  const { battleViews, profile, leagueTier, weeklyLeaderboardStatus } = raw;
+  const period = raw.period ?? (leagueTier?.id === 105000036 ? "retained" : "week");
+  payload.personalHistory = attachPlayerHistory({
+    period, profile, leagueTier, weeklyLeaderboardStatus, battleViews, weekStart: raw.week, fetchedAt,
+    history: raw.recentHistory ?? { attacks: battleViews.attacks ?? [], defenses: battleViews.defenses ?? [] },
+  }, store, save);
+  return payload;
 }
 
 // A saved report is reused only within the ranked week it was collected in.
-export function cachedReport(saved, now = new Date()) {
+export function cachedReport(saved, now = new Date(), playerHistory) {
   if (saved?.raw?.week !== rankedWeek(now) || !Number.isFinite(Date.parse(saved.fetchedAt))) return null;
-  return { ...buildReport(saved.raw), fetchedAt: saved.fetchedAt };
+  return { ...withSavedPersonalHistory(saved.raw, saved.fetchedAt, playerHistory, false), fetchedAt: saved.fetchedAt };
 }
 
 export function sampleReport() {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, powerMonitor, protocol, safeStorage, session, shell } from "electron";
 import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -16,6 +16,7 @@ import { createDefenseNoteStore } from "./defense-notes.mjs";
 import { createReportSources } from "./report-sources.mjs";
 import { createLegendMetricsService } from "./legend-metrics.mjs";
 import { createLegendSnapshots } from "./legend-snapshots.mjs";
+import { createLegendSettlements } from "./legend-settlements.mjs";
 import { readWorkbook, writeWorkbook } from "./legend-workbook-io.mjs";
 import { importLegacyJson } from "./legacy-import.mjs";
 import { createUpdater, releasePage } from "./updater.mjs";
@@ -99,12 +100,30 @@ function createWindow(database, storageWarnings) {
     database.setMeta("legend_cache_generation", generation);
     return generation;
   }
+  const generation = database.getMeta("legend_cache_generation") || newCacheGeneration();
   const workbooks = createLegendSnapshots({
     directory: resolve(app.getPath("userData"), "榜单缓存"),
-    generation: database.getMeta("legend_cache_generation") || newCacheGeneration(),
+    generation,
     read: readWorkbook, write: writeWorkbook,
   });
   const legendMetrics = createLegendMetricsService({ readHistory: database.playerHistory.readRecentLegend, onCollected: workbooks.record });
+  let settlements;
+  try {
+    settlements = createLegendSettlements({
+      file: resolve(app.getPath("userData"), "legend-settlements.db"), generation,
+      getToken: accountStore.getDeveloperToken, readHistory: database.playerHistory.readRecentLegend,
+    });
+    settlements.start();
+    const { wake, close } = settlements;
+    powerMonitor.on("resume", wake);
+    window.once("closed", () => {
+      powerMonitor.removeListener("resume", wake);
+      close();
+    });
+    app.once("will-quit", close);
+  } catch {
+    storageWarnings.push("无法打开本机结算榜数据库，实时榜仍可使用。");
+  }
   window.once("closed", legendMetrics.reset);
   let quitting = false, flushed = false;
   app.on("before-quit", event => {
@@ -215,7 +234,15 @@ function createWindow(database, storageWarnings) {
     const saved = await accountStore.saveDeveloperToken(value);
     legendTokenRevision += 1;
     legendBoards.clear();
-    workbooks.reset(newCacheGeneration());
+    const generation = newCacheGeneration();
+    workbooks.reset(generation);
+    try {
+      settlements?.reset(generation);
+    } catch {
+      settlements?.close();
+      settlements = undefined;
+      storageWarnings.push("本次更换密钥后无法打开结算榜数据库，请重启后重试。");
+    }
     legendMetrics.reset();
     temporaryGroups.reset();
     return saved;
@@ -236,7 +263,7 @@ function createWindow(database, storageWarnings) {
   bind(window, "coc:sample", () => displayReport(sampleReport()));
   bind(window, "coc:collect", async (input) => {
     const token = validateDeveloperToken(input?.token) || await savedDeveloperToken();
-    const result = await collectData({ playerTag: input?.playerTag, token }, { snapshots: database.snapshots });
+    const result = await collectData({ playerTag: input?.playerTag, token }, { snapshots: database.snapshots, playerHistory: database.playerHistory });
     let fetchedAt = new Date().toISOString();
     const playerTag = savedReportTag(input?.playerTag);
     let persisted = false;
@@ -252,14 +279,19 @@ function createWindow(database, storageWarnings) {
   });
   bind(window, "coc:cached-report", async (tag) => {
     const playerTag = savedReportTag(tag);
-    const saved = playerTag ? cachedReport(database.reports.load(playerTag)) : null;
+    const saved = playerTag ? cachedReport(database.reports.load(playerTag), new Date(), database.playerHistory) : null;
     return displayReport(saved, playerTag);
   });
   bind(window, "coc:legend-leaderboard", async (input) => {
     const revision = legendTokenRevision;
     const token = await savedDeveloperToken();
     if (legendTokenRevision !== revision) throw new Error("开发者令牌已更新，请重新查询榜单。");
+    settlements?.remember(input?.location ?? "global", input?.limit ?? 200);
     return loadLegendBoard(token, input?.location, input?.force === true, input?.limit);
+  });
+  bind(window, "coc:legend-settlements", input => {
+    if (!settlements) throw new Error("无法读取本机结算榜数据库。");
+    return settlements.read(input);
   });
   bind(window, "coc:legend-player-metrics", async (input) =>
     legendMetrics.fetchBatch(await savedDeveloperToken(), input?.playerTags, input?.location, input?.limit, input?.progressive === true));

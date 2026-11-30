@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AccountPanel from "./AccountPanel.jsx";
 import LegendLeaderboard from "./LegendLeaderboard.jsx";
 import ReportDialog from "./ReportDialog.jsx";
-import TemporaryPlayer, { TemporaryPlayerSearch, useTemporaryPlayerLookup } from "./TemporaryPlayer.jsx";
+import TemporaryPlayer, { SavedPlayerHistory, TemporaryPlayerSearch, useTemporaryPlayerLookup } from "./TemporaryPlayer.jsx";
 import UpdatePanel from "./UpdatePanel.jsx";
 import VillageReport from "./VillageReport.jsx";
 
@@ -102,7 +102,10 @@ export default function App() {
     setEntries([]);
   }
   function openPlayer(tag, group, origin) {
-    const item = newEntry({ tag, kind: "player", origin });
+    const source = group && entries.findLast(entry => entry.kind === "saved" && entry.tag === group.reportOwnerTag &&
+      entry.payload?.fetchedAt === group.fetchedAt && entry.payload.raw?.groupTag === group.groupTag &&
+      entry.payload.raw?.week === group.week && entry.payload.raw?.seasonId === group.seasonId)?.payload;
+    const item = newEntry({ tag, kind: "player", origin, source: source && { ...source, group } });
     if (lookup.query(tag, group)) {
       startNavigation(true);
       pending.current = item;
@@ -233,11 +236,15 @@ export default function App() {
     </div>
     <footer className="workspace-footer"><UpdatePanel busy={!!busy}/></footer>
     <ReportDialog entries={entries} onBack={back} onClose={closeDialog} search={top && search} feedback={top && status}>
-      {entry => entry.kind === "player" ? <TemporaryPlayer lookup={{ result: entry.result }} origin={entry.origin} onLookupPlayer={canLookup ? openPlayer : undefined}
+      {entry => entry.kind === "player" ? <TemporaryPlayer lookup={{ result: entry.result }} origin={entry.origin} source={entry.source}
+        onLookupPlayer={canLookup ? openPlayer : undefined} onSnapshotPlayer={openPlayer}
         onOpenLegend={canLookup ? () => choosePage("global") : undefined}/> :
         <VillageReport entry={entry} busy={!!busy} run={run} onManage={() => choosePage("villages")} onOpenLegend={() => choosePage("global")}
           onRefresh={entry.kind === "saved" && canLookup ? () => openSaved(entry.tag, true) : undefined}
-          onLookupPlayer={openPlayer}/>}
+          onLookupPlayer={openPlayer}
+          history={entry.kind === "saved" && entry.payload?.raw?.battleViews && <SavedPlayerHistory
+            key={entry.payload.fetchedAt} raw={entry.payload.raw} fetchedAt={entry.payload.fetchedAt} personalHistory={entry.payload.personalHistory}
+            enabled={canLookup} onLookupPlayer={canLookup ? openPlayer : undefined} onOpenLegend={canLookup ? () => choosePage("global") : undefined} />}/>}
     </ReportDialog>
   </main>;
 }

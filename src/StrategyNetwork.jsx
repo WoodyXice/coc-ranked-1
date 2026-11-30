@@ -201,7 +201,7 @@ const PlayerPicker = memo(function PlayerPicker({ players, onLookup, styleName }
   </div>;
 });
 
-export default function StrategyNetwork({ rows, strategies, metricsByTag, metricStatuses, mapSelection, onLookupPlayer, onOpenStrategies }) {
+export default function StrategyNetwork({ rows, strategies, metricsByTag, metricStatuses, period = "近两个联赛日", mapSelection, onLookupPlayer, onOpenStrategies }) {
   const frame = useRef(null);
   const hoverPoint = useRef(null);
   const width = useCanvasWidth(frame);
@@ -367,13 +367,13 @@ export default function StrategyNetwork({ rows, strategies, metricsByTag, metric
     </div>}
     {controlsOpen && <div className="network-filters" role="group" aria-label="玩家交集筛选">
       {!single && <StylePicker styles={board.styles} selected={filters.styles} onToggle={toggleStyle} />}
-      <MetricFilter label={single ? "该流派三星率" : "三星率"} title="近两个联赛日，三星进攻占有星数记录的进攻比例" value={filters.rate} options={rateOptions}
+      <MetricFilter label={single ? "该流派三星率" : "三星率"} title={`${period}，三星进攻占有星数记录的进攻比例`} value={filters.rate} options={rateOptions}
         onChange={value => setFilter("rate", value)} />
       <MetricFilter label="日均净杯" title="仅计进攻和防守均有完整 8 场杯数的联赛日" value={filters.net} options={netOptions}
         onChange={value => setFilter("net", value)} />
       <MetricFilter label="日均进攻杯" title="仅计有完整 8 场进攻杯数的联赛日" value={filters.attack || ""} options={attackOptions}
         onChange={value => setFilter("attack", Number(value))} />
-      <MetricFilter label={single ? "该流派有效进攻" : useStyleRates ? "每流派有效进攻" : "有效进攻"} title="近两个联赛日有星数记录的进攻场次" value={filters.sample || ""} options={samples}
+      <MetricFilter label={single ? "该流派有效进攻" : useStyleRates ? "每流派有效进攻" : "有效进攻"} title={`${period}有星数记录的进攻场次`} value={filters.sample || ""} options={samples}
         onChange={value => setFilter("sample", Number(value))} />
       {canUseStyleRates && <label className="network-rate-scope" title="每个所选流派的三星率和有效进攻场数均须达标">
         <input type="checkbox" checked={filters.perStyle} onChange={event => setFilter("perStyle", event.target.checked)} />按各流派计算

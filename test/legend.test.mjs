@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createLegendBattleLogCollector, fetchLegendLeaderboard, fetchLegendLocations, fetchTemporaryPlayer, mergePlayerHistory } from "../collector.mjs";
+import { cachedReport, collectData } from "../desktop/service.mjs";
+import { openDatabase } from "../desktop/database.mjs";
 
 const mockToken = "fixture-developer-token";
 const country = 32000056;
@@ -410,6 +412,60 @@ test("temporary lookup skips stale and previous weekly groups and keeps Legend I
     assert.equal(result.weeklyLeaderboardStatus, "unavailable");
     assert.equal(result.weeklyLeaderboard, null);
     assert.deepEqual(calls.map(({ path }) => path), [playerPath, battleLogPath]);
+  }
+});
+
+test("saved Legend I ignores a leftover weekly group and restores its archived battles offline across Monday's reset", async t => {
+  const { calls, options } = apiFixture({
+    [playerPath]: { currentLeagueGroupTag: currentLeagueGroup, currentLeagueSeasonId: currentLeagueSeason, leagueTier: legendTier },
+    [battleLogPath]: { items: [battleLogRow("20261123T045900.000Z"),
+      battleLogRow("20261124T060000.000Z", { attack: false }), battleLogRow("20261124T060000.000Z", { battleType: "ranked" })] },
+  });
+  const db = openDatabase(":memory:");
+  t.after(() => db.close());
+  const { raw, personalHistory } = await collectData({ playerTag, token: mockToken }, { ...options, now: currentDate, playerHistory: db.playerHistory });
+  assert.equal(raw.period, "retained");
+  assert.equal(raw.groupTag, "");
+  assert.deepEqual(raw.battleViews.attacks.map(row => row.timestamp), ["2026-11-23T04:59:00.000Z"]);
+  assert.deepEqual(raw.battleViews.defenses.map(row => row.trophyDelta), [-26]);
+  assert.equal(personalHistory.historySaved, true);
+  assert.equal(personalHistory.history.attacks.length, 2);
+  const saved = { raw, fetchedAt: currentDate.toISOString() };
+  const restored = cachedReport(saved, currentDate, db.playerHistory).personalHistory;
+  assert.deepEqual(restored.history.attacks.map(r => r.id), personalHistory.history.attacks.map(r => r.id));
+  assert.equal(restored.recentCoverage.attacks.count, 2);
+  // Older reports store only the displayed attack/defense rows.
+  delete saved.raw.recentHistory;
+  delete saved.raw.period;
+  const older = cachedReport(saved, currentDate, db.playerHistory).personalHistory;
+  assert.equal(older.period, "retained");
+  assert.equal(older.history.attacks.length, 2);
+  assert.equal(older.recentCoverage.attacks.count, 1);
+  assert.deepEqual(calls.map(call => call.path), [playerPath, battleLogPath]);
+});
+
+test("saved weekly players retain personal records when their current group is missing, stale or no longer lists them", async () => {
+  const current = { currentLeagueGroupTag: currentLeagueGroup, currentLeagueSeasonId: currentLeagueSeason };
+  for (const [profile, groupLookup] of [
+    [{ previousLeagueGroupTag: currentLeagueGroup, previousLeagueSeasonId: currentLeagueSeason }, false],
+    [{ ...current, currentLeagueSeasonId: currentLeagueSeason - 7 * 86_400 }, false],
+    [current, true],
+    [{}, false],
+  ]) {
+    const { calls, options } = apiFixture({
+      [playerPath]: { leagueTier: { id: tierId - 1 }, ...profile },
+      [currentLeaguePath]: { members: [{ playerTag: "#OTHER2" }] },
+      [battleLogPath]: { items: [battleLogRow("20261124T060000.000Z", { attack: false, battleType: "ranked" }),
+        battleLogRow("20261124T070000.000Z"), battleLogRow("20261123T045900.000Z", { battleType: "ranked" })] },
+    });
+    const { raw } = await collectData({ playerTag, token: mockToken }, { ...options, now: currentDate });
+    assert.equal(raw.period, "week");
+    assert.equal(raw.weeklyLeaderboardStatus, "unavailable");
+    assert.equal(raw.leagueTier.attackLimit, 30);
+    assert.equal(raw.battleViews.logAvailable, true);
+    assert.deepEqual(raw.battleViews.attacks, []);
+    assert.deepEqual(raw.battleViews.defenses.map(row => row.trophyDelta), [14]);
+    assert.deepEqual(calls.map(call => call.path), groupLookup ? [playerPath, currentLeaguePath, battleLogPath] : [playerPath, battleLogPath]);
   }
 });
 

@@ -1,12 +1,10 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import BattleLog, { BattleDirections, battleDirections as directions } from "./BattleLog.jsx";
-import GroupPlayer, { useGroupRecordNavigation } from "./GroupPlayer.jsx";
+import VillageReport from "./VillageReport.jsx";
 import PlayerStrategyStats from "./PlayerStrategyStats.jsx";
-import GroupReport from "./GroupReport.jsx";
-import EquipmentFilter from "./EquipmentFilter.jsx";
 import { formatTime } from "./battle-time.mjs";
 import { weeklyStanding } from "./weekly-standing.mjs";
-import Standings, { LeagueBadge, scoreText, Trophy } from "./Standings.jsx";
+import { LeagueBadge, scoreText, Trophy } from "./Standings.jsx";
 import "./temporary-player.css";
 
 const dayResetOffset = 5 * 60 * 60 * 1000;
@@ -54,13 +52,8 @@ function isLegendReport(result) {
   return !result.groupReport && (result.period === "retained" || result.leagueTier?.id === legendOneTierId);
 }
 
-function PlayerProfile({ result, onOpenLegend, onLookupPlayer, details, onGroupDetails }) {
+function PlayerProfile({ result, onOpenLegend, details }) {
   const { battleViews, profile, leagueTier, groupReport, weeklyLeaderboard, weeklyLeaderboardStatus } = result;
-  const [rankingOpen, setRankingOpen] = useState(false);
-  const [detailStatus, setDetailStatus] = useState("idle");
-  const [groupView, setGroupView] = useState("standings");
-  const records = useGroupRecordNavigation(groupView, setGroupView, rankingOpen);
-  const rankingId = useId();
   const legend = isLegendReport(result);
   const board = details ?? weeklyLeaderboard;
   const hasWeeklyRanking = !legend && board?.rows?.length > 0;
@@ -70,35 +63,7 @@ function PlayerProfile({ result, onOpenLegend, onLookupPlayer, details, onGroupD
   const trophies = legend ? battleViews.currentLegendTrophies : weeklyRow?.trophies ?? profile?.trophies;
   const trophyLabel = legend ? "当前传奇杯" : Number.isFinite(weeklyRow?.trophies) ? "本周总杯数" : "当前奖杯";
   const unavailable = !legend && !groupReport && !hasWeeklyRanking;
-  async function loadGroupDetails(force = false) {
-    const fetchDetails = window.cocApp?.fetchTemporaryGroupDetails;
-    if (detailStatus === "loading") return;
-    if (typeof fetchDetails !== "function") { setDetailStatus("error"); return; }
-    const { groupTag, seasonId, week } = weeklyLeaderboard;
-    const playerTag = battleViews.playerTag;
-    setDetailStatus("loading");
-    try {
-      const next = await fetchDetails({ playerTag, groupTag, seasonId, week, force });
-      if (next?.groupTag !== groupTag || next.week !== week || String(next.seasonId) !== String(seasonId)
-        || !next.rows?.some((row) => row.playerTag === playerTag)) throw new Error("小组榜单不匹配");
-      onGroupDetails(next);
-      setDetailStatus(next.partial ? "partial" : "ready");
-    } catch {
-      setDetailStatus("error");
-    }
-  }
-  function toggleRanking() {
-    if (!rankingOpen && detailStatus === "idle") void loadGroupDetails();
-    setRankingOpen(!rankingOpen);
-  }
-  function openGroupProfile(tag) {
-    onLookupPlayer(tag, undefined, {
-      groupTag: board.groupTag, week: board.week, seasonId: board.seasonId,
-      row: board.rows.find(player => player.playerTag === tag),
-    });
-  }
   return (
-    <>
       <header className="legend-player-profile">
         <div>
           <h3>{battleViews.playerName || battleViews.playerTag}</h3>
@@ -119,41 +84,11 @@ function PlayerProfile({ result, onOpenLegend, onLookupPlayer, details, onGroupD
             {!groupReport && <div><dt>{trophyLabel}</dt><dd>{scoreText(trophies)}</dd></div>}
           </dl>
           {legend && onOpenLegend && <button type="button" onClick={onOpenLegend}>查看全球榜</button>}
-          {hasWeeklyRanking && <button type="button" aria-expanded={rankingOpen} aria-controls={rankingId}
-            onClick={toggleRanking}>{rankingOpen ? "收起本周小组排名" : "查看本周小组排名"}</button>}
           {unavailable && <p className="legend-player-ranking-message">
             {weeklyLeaderboardStatus === "error" ? "暂时无法读取小组排名，可重新查询。" : "暂无可查询的本周小组排名。"}
           </p>}
         </div>
       </header>
-      {hasWeeklyRanking && <div id={rankingId} className="temporary-weekly-ranking" hidden={!rankingOpen}>
-        {rankingOpen && <>
-          <div className="metric-control group-view-tabs" role="group" aria-label="本周小组战报">
-            {Object.entries({ standings: "小组排名", records: "玩家记录", equipment: "装备筛选", meta: "小组流派" }).map(([id, label]) =>
-              <button key={id} type="button" aria-pressed={groupView === id}
-                onClick={() => records.selectView(id)}>{label}</button>)}
-          </div>
-          {groupLoadMessages[detailStatus] && <div className="temporary-ranking-controls">
-            <span role="status">{groupLoadMessages[detailStatus]}</span>
-            {(detailStatus === "error" || detailStatus === "partial") &&
-              <button type="button" onClick={() => { void loadGroupDetails(true); }}>重新加载组员战报</button>}
-          </div>}
-          {records.keep("standings") && <div hidden={groupView !== "standings"}><Standings rows={board.rows} battleViews={board.battleViews ?? { playerTag: battleViews.playerTag }}
-            leagueTier={board.leagueTier ?? leagueTier} groupTag={board.groupTag} week={board.week}
-            attacks={board.attacks} onOpenRecords={records.openRecords}
-            showOwnResults={false} requireFullDefenseRanks /></div>}
-          {groupView === "records" && <GroupPlayer standings={board.rows} groupBattles={details?.groupBattles}
-            battleViews={board.battleViews ?? { playerTag: battleViews.playerTag }} focus={records.focus}
-            onReturn={records.returnToList} onLookupPlayer={onLookupPlayer} onOpenProfile={onLookupPlayer ? openGroupProfile : undefined}
-            missingRecords={detailStatus === "loading" ? null : "暂未取得该组员的逐场明细。"} />}
-          {records.keep("equipment") && details && <div hidden={groupView !== "equipment"}><EquipmentFilter attacks={details.attacks} standings={details.rows}
-            groupTag={details.groupTag} week={details.week}
-            onOpenPlayer={(playerTag, equipment) => records.openRecords(playerTag, "attacks", equipment)} /></div>}
-          {groupView === "meta" && details?.metaReport && <GroupReport report={details.metaReport} battleViews={details.battleViews} />}
-          {groupView === "meta" && details && !details.metaReport && <div className="empty-card">暂无小组流派数据</div>}
-        </>}
-      </div>}
-    </>
   );
 }
 
@@ -179,12 +114,19 @@ function HistoryCoverage({ recentCoverage, history, historySaved }) {
   );
 }
 
-function PlayerHistory({ result, onLookupPlayer, onOpenLegend, origin }) {
+function weeklyViews(board, details, origin) {
+  const initial = board.battleViews;
+  const standing = weeklyStanding(board, initial.playerTag, details, origin);
+  const scoreChanged = details && ["attackCount", "defenseCount", "trophies"].some(key => standing?.[key] !== initial.standing?.[key]);
+  const current = scoreChanged ? details.groupBattles?.[initial.playerTag] : null;
+  return { ...initial, ...current, standing };
+}
+
+function PlayerHistory({ result, onLookupPlayer, details, origin }) {
   const { battleViews, history = battleViews, fetchedAt, weekStart, recentCoverage, historySaved } = result;
   const defaultMode = isLegendReport(result) ? "LEGEND" : "RANKED";
   const [mode, setMode] = useState(defaultMode);
   const [selectedRange, setSelectedRange] = useState("");
-  const [details, setDetails] = useState(null);
   const [kind, setKind] = useState(battleViews.attacks?.length || !battleViews.defenses?.length ? "attacks" : "defenses");
   const logId = useId();
   const today = legendDay(Date.now());
@@ -211,8 +153,9 @@ function PlayerHistory({ result, onLookupPlayer, onOpenLegend, origin }) {
   const weekly = result.weeklyLeaderboard;
   const weekBoard = mode === "RANKED" && weekly?.week === weekStart &&
     weekly?.battleViews?.playerTag === battleViews.playerTag ? weekly : null;
-  const standing = range === "week" ? weeklyStanding(weekBoard, battleViews.playerTag, details, origin) : null;
-  const battles = standing ? weekBoard.battleViews : Object.fromEntries(Object.entries(archived).map(([direction, entries]) => [direction,
+  const weekViews = weekBoard && weeklyViews(weekBoard, details, origin);
+  const standing = range === "week" ? weekViews?.standing : null;
+  const battles = standing ? weekViews : Object.fromEntries(Object.entries(archived).map(([direction, entries]) => [direction,
     entries.filter(({ day }) => range === "all" || (range === "week" ? day >= weekStart : day === range)).map(({ row }) => row),
   ]));
   const attackTrophies = sumRecordedTrophies(battles.attacks);
@@ -221,13 +164,12 @@ function PlayerHistory({ result, onLookupPlayer, onOpenLegend, origin }) {
   const scope = standing ? "本周小组" : singleDay ? "当日" : "已收录";
   const strategyRanges = [
     { key: "recent", label: "本次近期", attacks: (result.recentAttacks ?? []).filter((row) => row.battleType === mode) },
-    { key: "week", label: "本周", attacks: weekBoard?.battleViews.attacks ?? archived.attacks.filter(({ day }) => day >= weekStart).map(({ row }) => row) },
+    { key: "week", label: "本周", attacks: weekViews?.attacks ?? archived.attacks.filter(({ day }) => day >= weekStart).map(({ row }) => row) },
     { key: "all", label: "全部已收录", attacks: archived.attacks.map(({ row }) => row) },
   ];
 
   return (
     <>
-      <PlayerProfile result={result} onOpenLegend={onOpenLegend} onLookupPlayer={onLookupPlayer} details={details} onGroupDetails={setDetails} />
       <PlayerStrategyStats ranges={strategyRanges} />
       <div className="legend-player-day-bar legend-player-week-bar query-card">
         <div className="history-controls">
@@ -267,6 +209,48 @@ function PlayerHistory({ result, onLookupPlayer, onOpenLegend, origin }) {
       </div>
     </>
   );
+}
+
+function WeeklyPlayerReport({ result, origin, onLookupPlayer }) {
+  const { weeklyLeaderboard: weekly, leagueTier } = result;
+  const playerTag = result.battleViews.playerTag;
+  const [details, setDetails] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState("loading");
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const { groupTag, seasonId, week } = weekly;
+      try {
+        const next = await window.cocApp.fetchTemporaryGroupDetails({ playerTag, groupTag, seasonId, week, force: attempt > 0 });
+        if (!active) return;
+        if (next?.groupTag !== groupTag || next.week !== week || next.seasonId !== seasonId ||
+            !next.rows?.some(row => row.playerTag === playerTag) || !next.metaReport) throw new Error("本周小组战报不匹配");
+        setDetails(next);
+        setStatus(next.partial ? "partial" : "ready");
+      } catch {
+        if (active) setStatus("error");
+      }
+    }
+    void Promise.resolve().then(() => { if (active) return load(); });
+    return () => { active = false; };
+  }, [weekly, playerTag, attempt]);
+
+  const board = details ?? weekly;
+  const battleViews = weeklyViews(weekly, details, origin);
+  const raw = { groupTag: board.groupTag, week: board.week, leagueTier: board.leagueTier ?? leagueTier,
+    standings: board.rows, groupBattles: details?.groupBattles, attacks: board.attacks, battleViews };
+  const entry = { tag: playerTag, name: battleViews.playerName, payload: { raw, report: details?.metaReport } };
+  function openProfile(tag) {
+    onLookupPlayer(tag, undefined, { groupTag: board.groupTag, week: board.week, seasonId: board.seasonId,
+      row: board.rows.find(player => player.playerTag === tag) });
+  }
+  return <VillageReport entry={entry} onLookupPlayer={onLookupPlayer} onMemberProfile={onLookupPlayer && openProfile}
+    profile={<PlayerProfile result={result} details={details} />}
+    history={<PlayerHistory result={result} details={details} origin={origin} onLookupPlayer={onLookupPlayer} />}
+    groupLoad={{ message: groupLoadMessages[status], missingRecords: status === "loading" ? null : "暂未取得该组员的逐场明细。",
+      retry: ["error", "partial"].includes(status) ? () => { setStatus("loading"); setAttempt(value => value + 1); } : null }} />;
 }
 
 function PlayerWeek({ result, onLookupPlayer }) {
@@ -561,22 +545,55 @@ export function TemporaryPlayerSearch({ lookup, accounts, boardRows = noBoardRow
   );
 }
 
-export default function TemporaryPlayer({ lookup, onLookupPlayer, onOpenLegend, origin }) {
-  const headingId = useId();
-  const { result, waiting, error } = lookup;
-  const groupReport = result?.groupReport;
-  const PlayerReport = groupReport ? PlayerWeek : PlayerHistory;
+export function SavedPlayerHistory({ raw, fetchedAt, personalHistory, enabled, onLookupPlayer, onOpenLegend }) {
+  const [live, setLive] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const { battleViews, leagueTier } = raw;
+  const tag = battleViews.playerTag;
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const response = await window.cocApp.fetchTemporaryPlayer({ playerTag: tag });
+        if (response?.battleViews?.playerTag !== tag) throw new Error("玩家标签不匹配");
+        if (active) { setLive(response); setFailed(false); }
+      } catch { if (active) setFailed(true); }
+    }
+    if (enabled && !personalHistory) void Promise.resolve().then(() => { if (active) return load(); });
+    return () => { active = false; };
+  }, [tag, enabled, personalHistory, attempt]);
+  const result = personalHistory ?? live ?? { battleViews, leagueTier, profile: raw.profile, fetchedAt, weekStart: raw.week,
+    period: raw.period ?? (leagueTier?.id === legendOneTierId ? "retained" : "week"),
+    weeklyLeaderboardStatus: raw.weeklyLeaderboardStatus, recentAttacks: battleViews.attacks,
+    weeklyLeaderboard: raw.groupTag && { groupTag: raw.groupTag, seasonId: raw.seasonId, week: raw.week, rows: raw.standings, battleViews } };
+  return <section className="legend-player" aria-label="个人战报">
+    {raw.battleViews.personalOnly && <PlayerProfile result={result} onOpenLegend={onOpenLegend} />}
+    {enabled && !personalHistory && !live && (failed ? <div className="temporary-ranking-controls" role="status">个人历史暂未更新，当前显示已保存的战报。
+      <button type="button" onClick={() => { setFailed(false); setAttempt(value => value + 1); }}>重试</button>
+    </div> : <p role="status">正在读取个人历史…</p>)}
+    <PlayerHistory result={result} onLookupPlayer={onLookupPlayer} />
+  </section>;
+}
 
-  return (
-    <section className="legend-player" aria-labelledby={headingId}>
-      <h2 id={headingId}>村庄战报</h2>
-      {result && <PlayerReport result={result} origin={origin}
-        key={[result.battleViews.playerTag, groupReport?.groupTag ?? result.weeklyLeaderboard?.groupTag,
-          groupReport?.week ?? result.weeklyLeaderboard?.week, result.weeklyLeaderboard?.seasonId].join(":")}
-        onLookupPlayer={onLookupPlayer} onOpenLegend={onOpenLegend} />}
-      {!result && !waiting && !error && <div className="empty-card">
-        <p>暂无战报</p>
-      </div>}
-    </section>
-  );
+export default function TemporaryPlayer({ lookup, onLookupPlayer, onOpenLegend, origin, source, onSnapshotPlayer }) {
+  const { result, waiting, error } = lookup;
+  if (!result) return !waiting && !error ? <div className="empty-card">暂无战报</div> : null;
+  const tag = result.battleViews.playerTag;
+  if (result.groupReport && source) {
+    const { raw, report, fetchedAt } = source;
+    const payload = { report, fetchedAt, raw: { ...raw, battleViews: result.battleViews } };
+    return <VillageReport entry={{ tag, name: result.battleViews.playerName, payload }}
+      initialTab="attacks" profile={<PlayerProfile result={result} />}
+      onMemberProfile={onSnapshotPlayer && (member => onSnapshotPlayer(member, source.group))} onLookupPlayer={onLookupPlayer}
+      history={onLookupPlayer && <SavedPlayerHistory raw={payload.raw} fetchedAt={fetchedAt} enabled onLookupPlayer={onLookupPlayer} />} />;
+  }
+  if (!isLegendReport(result) && result.weeklyLeaderboard?.rows?.length && !result.groupReport)
+    return <WeeklyPlayerReport result={result} origin={origin} onLookupPlayer={onLookupPlayer} />;
+  return <section className="legend-player" aria-label="村庄战报">
+    {result.groupReport ? <PlayerWeek result={result} onLookupPlayer={onLookupPlayer} /> : <>
+      <PlayerProfile result={result} onOpenLegend={onOpenLegend} />
+      <PlayerHistory result={result} origin={origin} onLookupPlayer={onLookupPlayer} />
+    </>}
+  </section>;
 }
