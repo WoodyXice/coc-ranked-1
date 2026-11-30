@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { buildGroupedPlayerReport, fetchRankedReport } from "../collector.mjs";
+import { buildGroupedPlayerReport, fetchRankedReport, fetchTemporaryGroupDetails } from "../collector.mjs";
 import { openDatabase } from "../desktop/database.mjs";
 
 const groupTag = "#MOCKG";
@@ -398,4 +401,141 @@ test("Legend I can show a badge without assigning a weekly attack limit", async 
   assert.equal(result.battleViews.personalOnly, true);
   assert.deepEqual(result.standings, []);
   assert.equal(result.groupBattles, undefined);
+});
+
+// Member B's attacks on A also appear in A's defense ledger.
+function defenseRecoveryFetch({ ownAttacks, attackCount, attackLosses = 0, defenseRows, calls }) {
+  const attacker = { ...members[1], attackWinCount: attackCount, attackLoseCount: attackLosses, leagueTrophies: 30 };
+  const defender = { ...members[0], attackWinCount: 0, attackLoseCount: 0, defenseWinCount: 0, defenseLoseCount: 2 };
+  const hit = (creationTime, stars, destructionPercentage, trophies) =>
+    ({ opponentPlayerTag: opponentTag, opponentName: "Fixture Opponent", stars, destructionPercentage, trophies, creationTime });
+  return async (address) => {
+    const url = new URL(address);
+    const path = decodeURIComponent(url.pathname);
+    calls?.push(path);
+    if (path === `/v1/players/${playerTag}`) return Response.json({ currentLeagueGroupTag: groupTag, currentLeagueSeasonId: seasonId });
+    if (path.endsWith("/leaguehistory") || path.startsWith("/v1/leaguetiers/")) return new Response(null, { status: 404 });
+    if (path === `/v1/leaguegroup/${groupTag}/${seasonId}`) {
+      if (url.searchParams.get("playerTag") === playerTag) {
+        return Response.json({ members: [defender, attacker], attackLogs: [], defenseLogs: defenseRows ?? [
+          hit("2026-11-24T18:00:00.000Z", 3, 100, 0),
+          hit("2026-11-25T09:30:00.000Z", 1, 73, 27),
+        ] });
+      }
+      return ownAttacks === null ? new Response(null, { status: 404 }) : Response.json({
+        members: [defender, attacker], defenseLogs: [],
+        attackLogs: ownAttacks.map((row) => ({
+          opponentPlayerTag: playerTag, opponentName: "Fixture Village", stars: 3, destructionPercentage: 100, trophies: 40,
+          ...(typeof row === "string" ? { creationTime: row } : row),
+        })),
+      });
+    }
+    if (path.endsWith("/battlelog")) return Response.json({ items: [] });
+    assert.fail(`Unexpected API request: ${path}`);
+  };
+}
+
+function collectDefenseRecovery(options, snapshots) {
+  return fetchRankedReport({
+    token: "fixture-developer-token", playerTag, week,
+    includeBattleViews: true, snapshots, requestIntervalMs: 0, fetchImpl: defenseRecoveryFetch(options),
+  });
+}
+
+test("attacks missing from the attacker's ledger are recovered from the defender's ledger", async () => {
+  const result = await collectDefenseRecovery({ ownAttacks: null, attackCount: 2 });
+  const standing = result.standings.find((row) => row.playerTag === opponentTag);
+  assert.equal(standing.attackCount, 2);
+  assert.equal(standing.attackStars, 4);
+  assert.equal(standing.attackTrophies, 40 + 13);
+  assert.equal(result.telemetry.attacksFromDefenseLogs, 2);
+  const recovered = result.groupBattles[opponentTag].attacks;
+  assert.equal(recovered.length, 2);
+  assert(recovered.every((battle) => battle.recoveredFromDefense && battle.opponentTag === playerTag));
+  assert.equal(result.groupBattles[playerTag].defenses.length, 2);
+});
+
+test("a partial attacker ledger only gains the attack it is missing", async () => {
+  // The attacker's copy is a few seconds off the defender's copy of the same battle.
+  const result = await collectDefenseRecovery({ ownAttacks: ["2026-11-24T18:00:04.000Z"], attackCount: 2 });
+  const attacks = result.groupBattles[opponentTag].attacks;
+  assert.equal(attacks.length, 2);
+  assert.equal(attacks.filter((battle) => battle.recoveredFromDefense).length, 1);
+  assert.equal(result.telemetry.attacksFromDefenseLogs, 1);
+  assert.equal(result.standings.find((row) => row.playerTag === opponentTag).attackStars, 4);
+});
+
+test("recovery that would exceed the official attack count is left out", async () => {
+  const result = await collectDefenseRecovery({ ownAttacks: null, attackCount: 1 });
+  assert.equal(result.telemetry.attacksFromDefenseLogs, 0);
+  assert.equal(result.groupBattles[opponentTag].attacks.length, 0);
+  assert.equal(result.standings.find((row) => row.playerTag === opponentTag).attackStars, null);
+});
+
+test("both group views replace a defensive copy when the attacker reports four seconds later, across restarts", async context => {
+  const directory = await mkdtemp(join(tmpdir(), "coc-group-recovery-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "group.db");
+  const scope = { playerTag, groupTag, week, seasonId, token: "fixture-developer-token" };
+  const now = new Date("2026-11-26T18:00:00Z");
+  const corrected = { creationTime: "2026-11-25T09:30:04.000Z", stars: 1, destructionPercentage: 73, trophies: 14 };
+  // The defending player reported 27 cups. The attacker's later official 14 wins over the inferred 13.
+  for (const [ownAttacks, defenseRows, recovered, total] of [[null, undefined, 2, 53], [[corrected], undefined, 1, 54], [null, [], 1, 54]]) {
+    const db = openDatabase(path);
+    try {
+      const fixture = { ownAttacks, defenseRows, attackCount: 2 };
+      const report = await collectDefenseRecovery(fixture, db.snapshots);
+      const temporary = await fetchTemporaryGroupDetails(scope, { now, snapshots: db.snapshots, requestIntervalMs: 0,
+        fetchImpl: defenseRecoveryFetch(fixture) });
+      assert.equal(report.telemetry.attacksFromDefenseLogs, recovered);
+      assert.equal(temporary.attacksFromDefenseLogs, recovered);
+      const raw = db.snapshots.read(scope);
+      assert.equal(raw.attacks.length, 2 - recovered);
+      assert.ok(raw.attacks.every(row => !row.recoveredFromDefense));
+      assert.equal(raw.defenses.length, 2);
+      for (const [group, standings] of [[report, report.standings], [temporary, temporary.rows]]) {
+        const standing = standings.find(row => row.playerTag === opponentTag);
+        assert.deepEqual([standing.attackCount, standing.attackStars, standing.attackTrophies], [2, 4, total]);
+        assert.equal(group.groupBattles[opponentTag].attacks.length, 2);
+        assert.equal(group.groupBattles[opponentTag].attacks.filter(row => row.recoveredFromDefense).length, recovered);
+        assert.equal(group.groupBattles[playerTag].defenses.reduce((sum, row) => sum + row.trophies, 0), 27);
+      }
+      const { battleViews } = await buildGroupedPlayerReport({ raw: report, playerTag: opponentTag, fetchedAt: now.toISOString() });
+      const weekly = { week, groupTag, seasonId, battleViews };
+      db.playerHistory.merge(opponentTag, {}, now.toISOString(), weekly);
+      const archived = db.playerHistory.read(opponentTag).attacks;
+      assert.equal(archived.length, 2);
+      assert.equal(archived.filter(row => row.recoveredFromDefense).length, recovered);
+      assert.equal(archived[0].trophyDelta, total - 40);
+      assert.equal(archived[0].trophySource, recovered === 2 ? "calculated" : "group");
+    } finally {
+      db.close();
+    }
+  }
+});
+
+test("weekly defense recovery respects the official count, current week and same-group membership", async () => {
+  const hit = (creationTime, attacker = opponentTag) => ({ creationTime, opponentPlayerTag: attacker,
+    stars: 3, destructionPercentage: 100, trophies: 0 });
+  const defenseRows = [hit("2026-11-23T04:59:59Z"), hit("2026-11-30T05:00:00Z"),
+    hit("2026-11-25T06:30:00Z", "#OUTSIDE"), hit("2026-11-25T06:35:00Z")];
+  for (const [attackCount, recovered] of [[null, 0], [0, 0], [3, 1]]) {
+    const report = await collectDefenseRecovery({ ownAttacks: null, attackCount, attackLosses: null, defenseRows });
+    const standing = report.standings.find(row => row.playerTag === opponentTag);
+    assert.equal(standing.attackCount, attackCount);
+    assert.equal(report.groupBattles[opponentTag].attacks.length, recovered);
+    assert.equal(standing.attackTrophies, attackCount === 0 ? 0 : null);
+  }
+});
+
+test("an exact attacker record does not hide a distinct defense against the same opponent a few seconds later", async () => {
+  const first = "2026-11-25T09:30:00Z", second = "2026-11-25T09:30:23Z";
+  const defenseRows = [first, second].map(creationTime => ({ creationTime, opponentPlayerTag: opponentTag,
+    stars: 3, destructionPercentage: 100, trophies: 0 }));
+  const report = await collectDefenseRecovery({ ownAttacks: [first], attackCount: 2, defenseRows });
+  const rows = report.groupBattles[opponentTag].attacks;
+  assert.deepEqual(rows.map(row => [row.timestamp, Boolean(row.recoveredFromDefense)]), [
+    [new Date(second).toISOString(), true], [new Date(first).toISOString(), false],
+  ]);
+  assert.equal(report.standings.find(row => row.playerTag === opponentTag).attackTrophies, 80);
 });

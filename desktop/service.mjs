@@ -171,7 +171,10 @@ export function createTemporaryGroupService({ snapshots, now = () => new Date(),
         const listedAttacks = board.rows.reduce((sum, row) => sum + (row.attackCount ?? 0), 0);
         const { rows, total, notes, telemetry } = getReport({
           source: "api", groupTag: scope.groupTag, week: scope.week, attacks,
-          telemetry: { expectedAttacks: Math.max(board.attacks.length, listedAttacks) },
+          telemetry: {
+            expectedAttacks: Math.max(board.attacks.length, listedAttacks),
+            attacksFromDefenseLogs: board.attacksFromDefenseLogs ?? 0,
+          },
         });
         // Send the classified lineups once; the chart only needs the group aggregates.
         const metaReport = { source: "api", groupTag: scope.groupTag, week: scope.week, rows, total, notes, telemetry };

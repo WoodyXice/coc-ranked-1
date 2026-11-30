@@ -193,10 +193,10 @@ test("a temporary group's ranking, gear and style chart share one load and their
   const lineup = { armyShareCode: "u8x8", playerTag: "#FIRST", stars: 3, destruction: 100 };
   const service = createTemporaryGroupService({ now: () => now, collect: async () => {
     requests++;
-    return { ...scope, rows, partial: true, attacks: [
+    return { ...scope, rows, partial: true, attacksFromDefenseLogs: 1, attacks: [
       { ...lineup, id: "complete" },
       { ...lineup, id: "no-stars", stars: null, destruction: null },
-      { id: "no-army", playerTag: scope.playerTag, stars: 2, destruction: 85 },
+      { id: "no-army", playerTag: scope.playerTag, stars: 2, destruction: 85, recoveredFromDefense: true },
     ] };
   } });
   service.remember({ battleViews: { playerTag: scope.playerTag }, weeklyLeaderboard: { ...scope, rows } });
@@ -209,6 +209,7 @@ test("a temporary group's ranking, gear and style chart share one load and their
   assert.equal(summary.week, scope.week);
   assert.equal(summary.total, 2);
   assert.equal(summary.telemetry.expectedAttacks, 3);
+  assert.equal(summary.telemetry.attacksFromDefenseLogs, 1);
   assert.deepEqual(summary.rows.map(r => [r.name, r.count, r.scoredCount, r.threeStarCount, r.threeStarRate]),
     [["龙流", 2, 1, 1, 1]]);
   assert.equal((await service.fetch(scope, token)).metaReport, summary);

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, session, shell } from "electron";
 import { mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -81,6 +81,7 @@ function bind(window, channel, handler) {
 }
 
 function createWindow(database, storageWarnings) {
+  const windowBackground = () => nativeTheme.shouldUseDarkColors ? "#0e161b" : "#f3f7f9";
   const window = new BrowserWindow({
     title: "coc查询工具",
     icon,
@@ -89,8 +90,15 @@ function createWindow(database, storageWarnings) {
     minWidth: 700,
     minHeight: 560,
     show: false,
-    backgroundColor: "#f3f7f9",
+    backgroundColor: windowBackground(),
     webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  const updateBackground = () => window.setBackgroundColor(windowBackground());
+  nativeTheme.on("updated", updateBackground);
+  window.once("closed", () => nativeTheme.off("updated", updateBackground));
+  bind(window, "coc:appearance", (preference) => {
+    if (!["system", "light", "dark"].includes(preference)) throw new Error("外观选项无效。");
+    if (nativeTheme.themeSource !== preference) nativeTheme.themeSource = preference;
   });
   const accountStore = createAccountStore(database, safeStorage);
   const defenseNotes = createDefenseNoteStore(database.db);

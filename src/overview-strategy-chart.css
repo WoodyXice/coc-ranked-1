@@ -33,8 +33,8 @@
 .overview-chart-scroll { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .overview-chart-columns { position: relative; display: grid; width: 100%; padding: var(--plot-overhead) 0 4px; }
 .overview-chart-grid { position: absolute; inset: 0 0 auto; border-left: 1px solid var(--overview-line); }
-.overview-chart-grid i { position: absolute; inset-inline: 0; border-top: 1px dashed #dbe5ea; }
-.overview-chart-grid i:first-child { border-top: 1px solid #b9ccd5; }
+.overview-chart-grid i { position: absolute; inset-inline: 0; border-top: 1px dashed var(--line-soft); }
+.overview-chart-grid i:first-child { border-top: 1px solid var(--overview-line); }
 .overview-strategy-chart .overview-strategy-column {
   --lineup-icon-size: 20px;
   position: relative;
@@ -64,6 +64,10 @@
   background: color-mix(in srgb, var(--strategy-color) 81%, white);
 }
 .overview-strategy-column[aria-pressed="true"] .overview-strategy-bar { background: var(--strategy-color); }
+:root[data-theme="dark"] .overview-strategy-bar { background: color-mix(in srgb, var(--strategy-color) 68%, white); }
+:root[data-theme="dark"] .overview-strategy-column[aria-pressed="true"] .overview-strategy-bar {
+  background: color-mix(in srgb, var(--strategy-color) 55%, white);
+}
 .overview-strategy-bar strong {
   position: absolute;
   left: 50%;
@@ -90,7 +94,7 @@
   text-wrap: balance;
 }
 .overview-strategy-column[aria-pressed="true"] .overview-strategy-label { color: var(--overview-ink); font-weight: 700; }
-.overview-strategy-details { padding: 13px 18px; border-top: 1px solid var(--overview-line); background: #f8fbfc; border-radius: 0 0 8px 8px; }
+.overview-strategy-details { padding: 13px 18px; border-top: 1px solid var(--overview-line); background: var(--subtle); border-radius: 0 0 8px 8px; }
 .overview-strategy-summary { display: flex; gap: 10px 26px; flex-wrap: wrap; align-items: start; }
 .overview-strategy-title { flex: 0 1 142px; }
 .overview-strategy-title h4 { margin: 0; color: var(--overview-ink); font-size: 17px; overflow-wrap: anywhere; }
@@ -113,7 +117,7 @@
 .overview-strategy-leader .legend-player-button { font-size: 14px; line-height: 1.5; }
 .overview-strategy-armies { margin-top: 11px; }
 .overview-strategy-armies h5 { margin: 0 0 4px; font-size: 13px; color: var(--overview-muted); }
-.overview-strategy-army { display: grid; grid-template-columns: minmax(0, 155px) minmax(0, 1fr); align-items: center; gap: 4px 12px; padding-block: 6px; border-top: 1px solid #dfe8ed; }
+.overview-strategy-army { display: grid; grid-template-columns: minmax(0, 155px) minmax(0, 1fr); align-items: center; gap: 4px 12px; padding-block: 6px; border-top: 1px solid var(--line-soft); }
 .overview-army-source { min-width: 0; font-size: 13px; }
 .overview-army-source span { color: var(--overview-muted); font-size: 12px; }
 .overview-army-empty { margin: 10px 0 0; }

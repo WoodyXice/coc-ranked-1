@@ -8,6 +8,7 @@ function invoke(channel, ...args) {
 }
 
 contextBridge.exposeInMainWorld("cocApp", {
+  setAppearance: (preference) => invoke("coc:appearance", preference),
   collect: (input) => invoke("coc:collect", input),
   fetchLegendLeaderboard: (input) => invoke("coc:legend-leaderboard", input),
   fetchLegendPlayerMetrics: (input) => invoke("coc:legend-player-metrics", input),

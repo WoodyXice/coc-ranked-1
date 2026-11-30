@@ -25,7 +25,7 @@ npm ci
 npm run package:windows
 ```
 
-安装版和便携版位于 `release/`。开发时可运行 `npm run build`，然后运行 `npm start`。运行测试：`node --test test/*.test.mjs`。
+安装版和便携版位于 `release/`。本机预览可在首次安装依赖后运行 `npm run dev -- "--user-data-dir=$env:LOCALAPPDATA\coc-ranked-preview"`（PowerShell）。它会构建当前工作区的界面并打开 Electron。修改代码后，关闭预览窗口，再运行一次即可看到新效果。提交推到 `main` 后，同伴可以通过 Git 拉取改动。推送正式版本标签时，GitHub Actions 才会自动生成 Windows 安装包。
 
 ### 本地数据库和结构迁移
 

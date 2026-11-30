@@ -138,6 +138,7 @@ function historyRecord(row) {
   return {
     id, previousIds, timestamp, battleTimestamp, durationSeconds, opponentTag, opponentName,
     stars, destruction, trophies, trophyDelta, armyShareCode, armySource, battleType, trophySource,
+    ...(row.recoveredFromDefense && { recoveredFromDefense: true }),
     ...(!armyShareCode && army ? { army } : {}),
   };
 }

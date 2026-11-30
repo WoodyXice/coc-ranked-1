@@ -724,6 +724,42 @@ function joinBattleDetails(battles, views) {
   }
 }
 
+// A ranked defender gets whatever the attacker leaves of the 40 trophies.
+function attackFromDefense(row) {
+  const trophies = Number.isFinite(row.trophies) ? 40 - row.trophies : attackerTrophies(row.stars, row.destruction);
+  return { ...row, trophies, trophySource: 'calculated', recoveredFromDefense: true };
+}
+
+function unreportedDefenseCopies(copies, reported) {
+  const copyIds = new Set(copies.map(row => row.id));
+  const reportedIds = new Set(reported.map(row => row.id));
+  // An exact match accounts for that official row. A second, distinct defense
+  // against the same player can have the same score just seconds later.
+  const remaining = groupByPair(reported.filter(row => !copyIds.has(row.id)));
+  return copies.filter(row => {
+    if (reportedIds.has(row.id)) return false;
+    const time = Date.parse(row.timestamp);
+    return !(remaining.get(pairKey(row)) ?? []).some(({ epoch }) => Math.abs(epoch - time) <= matchWindow
+      && weekMonday(epoch - rankedWeekStartOffset) === weekMonday(time - rankedWeekStartOffset));
+  });
+}
+
+// Only fill an official shortfall after both original ledgers and their archives
+// have been combined. Recompute these inferred attacks for each report.
+function missingGroupAttacks(members, attacks, defenses) {
+  const byAttacker = groupByOwner(attacks, 'playerTag');
+  const defended = groupByOwner(defenses, 'playerTag');
+  const recovered = [];
+  for (const member of members) {
+    const own = byAttacker.get(member.playerTag) ?? [];
+    const expected = memberAttackCount(member);
+    if (expected === null || expected <= own.length) continue;
+    const missing = unreportedDefenseCopies(defended.get(member.playerTag) ?? [], own);
+    if (own.length + missing.length <= expected) recovered.push(...missing.map(attackFromDefense));
+  }
+  return recovered;
+}
+
 function reuseGroupBattleDetails(battles, groupAttacks, window = matchWindow) {
   const group = groupByPair(groupAttacks);
   for (const [key, bucket] of groupByPair(battles)) {
@@ -829,7 +865,7 @@ async function mergeSnapshot(snapshots, league, current, currentDefenses) {
       const time = timestamp(row.timestamp);
       return time >= weekStart && time < weekStart + 7 * day && (!row.battleType || battleMode(row.battleType) === 'RANKED');
     };
-    const { rows: attacks, restored: restoredAttacks } = mergeBattles(current, cached.attacks.filter(inWeek));
+    const { rows: attacks, restored: restoredAttacks } = mergeBattles(current, cached.attacks.filter(row => !row.recoveredFromDefense && inWeek(row)));
     const { rows: defenses } = mergeBattles(currentDefenses, cached.defenses.filter(inWeek));
     try {
       await snapshots.write(league, attacks, defenses);
@@ -875,6 +911,7 @@ function projectBattle(battle, isDefense, opponentTag, opponentName) {
     army: decodeArmyShareCode(battle.armyShareCode) ?? battle.army ?? null,
     ...(battle.battleType ? { battleType: battle.battleType } : {}),
     ...(battle.trophySource ? { trophySource: battle.trophySource } : {}),
+    ...(battle.recoveredFromDefense ? { recoveredFromDefense: true } : {}),
   };
 }
 
@@ -916,7 +953,7 @@ function capturedGroupRows(rows, ownerField, memberTag, start, end) {
     return [{
       ...row, playerTag, opponentTag, timestamp: new Date(epoch).toISOString(), battleType: 'RANKED',
       trophies: rankedBattleTrophies(row.trophies),
-      trophySource: 'group',
+      trophySource: row.recoveredFromDefense ? 'calculated' : 'group',
       previousIds: Array.isArray(row.previousIds) ? row.previousIds : undefined,
     }];
   });
@@ -1174,8 +1211,10 @@ export async function fetchRankedReport({
   }
   joinBattleDetails(current, views);
   joinBattleDetails(currentDefenses, views);
-  const { attacks: merged, defenses, restoredAttacks } = await mergeSnapshot(snapshots, league, current, currentDefenses);
-  shareGroupBattleDetails(merged, defenses);
+  const { attacks: reported, defenses, restoredAttacks } = await mergeSnapshot(snapshots, league, current, currentDefenses);
+  shareGroupBattleDetails(reported, defenses);
+  const recovered = missingGroupAttacks(members, reported, defenses);
+  const merged = [...reported, ...recovered];
   const attacksByMember = groupByOwner(merged, 'playerTag');
   const defensesByMember = groupByOwner(defenses, 'opponentTag');
   const standings = members.map((member) => {
@@ -1240,6 +1279,7 @@ export async function fetchRankedReport({
       collectedAttacks: attacks.length,
       missingArmy,
       recoveredFromDefense: attacks.filter((attack) => attack.armySource === 'defense' && attack.army?.troops.length).length,
+      attacksFromDefenseLogs: recovered.length,
       restoredAttacks,
       groupLogFailures,
       battleLogFailures,
@@ -1393,6 +1433,17 @@ function recentHistory(logs, member, window) {
 }
 
 export function mergePlayerHistory(recent, archived) {
+  function retainCopies(rows, other) {
+    const copies = rows.filter(row => row.recoveredFromDefense);
+    if (!copies.length) return rows;
+    // This report already distinguished its own fights. Reconcile only newly
+    // encountered attacker's records with inferred fights from the other source.
+    const directIds = new Set(rows.filter(row => !row.recoveredFromDefense).map(row => row.id));
+    const incoming = other.filter(row => !row.recoveredFromDefense && !directIds.has(row.id));
+    const remaining = new Set(unreportedDefenseCopies(copies, incoming));
+    return rows.filter(row => !row.recoveredFromDefense || remaining.has(row));
+  }
+
   function prepare(rows) {
     return (Array.isArray(rows) ? rows : []).flatMap((row) => {
       const battleType = battleMode(row?.battleType);
@@ -1413,7 +1464,11 @@ export function mergePlayerHistory(recent, archived) {
     const current = Map.groupBy(prepare(recentRows), (row) => row.battleType);
     const cached = Map.groupBy(prepare(archivedRows), (row) => row.battleType);
     return ['RANKED', 'LEGEND']
-      .flatMap((mode) => mergeBattles(current.get(mode) ?? [], cached.get(mode) ?? []).rows)
+      .flatMap(mode => {
+        const live = current.get(mode) ?? [], saved = cached.get(mode) ?? [];
+        if (defense || mode !== 'RANKED') return mergeBattles(live, saved).rows;
+        return mergeBattles(retainCopies(live, saved), retainCopies(saved, live)).rows;
+      })
       .sort(newestFirst)
       .map((row) => projectBattle(row, defense, row.opponentTag, row.opponentName));
   }
@@ -1490,6 +1545,10 @@ export function weeklyPlayerBattleViews(board, history) {
       }
       if (!match || used.has(match.id)) return row;
       used.add(match.id);
+      if (row.recoveredFromDefense && !match.recoveredFromDefense) {
+        const reported = mergeSameBattle(match, row);
+        return projectBattle(reported, false, match.opponentTag, reported.opponentName);
+      }
       return { ...mergeBattleDetails(row, match), opponentName: row.opponentName || match.opponentName };
     });
     if (Number.isInteger(expected) && detailed.length === expected) return detailed.sort(newestFirst);
@@ -1594,7 +1653,7 @@ export async function fetchTemporaryGroupDetails(
   } catch {
     console.warn('Could not read cached weekly group ledgers.');
   }
-  const cachedAttacks = groupByOwner(cached?.attacks ?? [], 'playerTag');
+  const cachedAttacks = groupByOwner((cached?.attacks ?? []).filter(row => !row.recoveredFromDefense), 'playerTag');
   const cachedDefenses = groupByOwner(cached?.defenses ?? [], 'opponentTag');
   for (const member of members) {
     const tag = member.playerTag;
@@ -1602,9 +1661,15 @@ export async function fetchTemporaryGroupDetails(
     ledgers.attacks = supplementWeeklyLedger(ledgers.attacks, cachedAttacks.get(tag), 'playerTag', tag, memberAttackCount(member), start, end);
     ledgers.defenses = supplementWeeklyLedger(ledgers.defenses, cachedDefenses.get(tag), 'opponentTag', tag, memberDefenseCount(member), start, end);
   }
-  const attacks = [...groupLedgers.values()].flatMap(ledger => ledger.attacks.rows);
+  const reported = [...groupLedgers.values()].flatMap(ledger => ledger.attacks.rows);
   const defenses = [...groupLedgers.values()].flatMap(ledger => ledger.defenses.rows);
-  shareGroupBattleDetails(attacks, defenses);
+  shareGroupBattleDetails(reported, defenses);
+  const recovered = missingGroupAttacks(members, reported, defenses);
+  for (const [tag, rows] of groupByOwner(recovered, 'playerTag')) {
+    const ledger = groupLedgers.get(tag).attacks;
+    ledger.rows = [...ledger.rows, ...rows];
+    ledger.present = true;
+  }
   const groupBattles = {};
   const rows = members.map((member) => {
     const { attacks: attack, defenses: defense } = groupLedgers.get(member.playerTag);
@@ -1614,7 +1679,8 @@ export async function fetchTemporaryGroupDetails(
   return {
     ...league,
     rows,
-    attacks: attacks.sort(newestFirst),
+    attacks: [...reported, ...recovered].sort(newestFirst),
+    attacksFromDefenseLogs: recovered.length,
     groupBattles,
     leagueTier: leagueTierInfo(player.leagueTier),
     partial: groupLogFailures > 0 || rows.some((row) => row.attackTrophies === null || row.defenseTrophies === null),

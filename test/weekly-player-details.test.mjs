@@ -155,3 +155,18 @@ test("an ambiguous personal observation stays archived until a later official ro
   assert.equal(resolved.attacks.find(r => r.id === "g3").durationSeconds, 90);
   assert.deepEqual(db.playerHistory.read("#UNRELATED"), { attacks: [], defenses: [] });
 });
+
+test("a confirmed personal attack supplies the actual cups for an inferred weekly attack", () => {
+  const defenseCopy = { id: "from-defender", timestamp: "2026-11-25T12:00:00Z", opponentTag: "#OTHER",
+    stars: 1, destruction: 73, trophies: 13, trophyDelta: 13, battleType: "RANKED",
+    trophySource: "calculated", recoveredFromDefense: true };
+  const attack = { ...defenseCopy, id: "from-attacker", timestamp: "2026-11-25T12:00:04Z",
+    recoveredFromDefense: false, trophies: 14, trophyDelta: 14, trophySource: "api" };
+  const views = weeklyPlayerBattleViews({ week, battleViews: { attacks: [defenseCopy], defenses: [],
+    standing: { attackCount: 1 } } }, { attacks: [attack] });
+  assert.equal(views.attacks.length, 1);
+  assert.equal(views.attacks[0].id, attack.id);
+  assert.equal(views.attacks[0].trophyDelta, 14);
+  assert.equal(views.attacks[0].trophySource, "api");
+  assert.ok(!views.attacks[0].recoveredFromDefense);
+});
