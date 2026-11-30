@@ -1,23 +1,27 @@
-.trophy-bands {
-  margin: 0 0 13px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 13px;
-}
-.trophy-band-controls, .trophy-band-results {
+.leaderboard-range-control, .leaderboard-range-summary, .leaderboard-range-strategies {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 12px;
 }
-.trophy-band-controls label, .trophy-band-strategy b { color: var(--ink); font-weight: 600; }
-.trophy-band-controls select { width: auto; max-width: 100%; min-height: 32px; padding-block: 3px; font: inherit; }
-.trophy-band-custom { display: flex; gap: 5px; }
-.trophy-band-custom input { width: 9em; min-height: 32px; }
-.trophy-band-custom button { min-height: 32px; padding: 3px 8px; }
-.trophy-band-results { margin-top: 8px; }
-.trophy-band-strategy { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
-.trophy-band-strategy i { width: 8px; height: 8px; border-radius: 50%; }
+.leaderboard-range-control { gap: 5px; min-width: 0; font-size: 13px; }
+.leaderboard-range-control select, .leaderboard-range-control input, .settlement-source select {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 3px 7px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font: inherit;
+}
+.leaderboard-range-control input { width: 15ch; font-variant-numeric: tabular-nums; }
+.settlement-source { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; }
+.settlement-source select { min-width: 0; color: var(--ink); }
+.leaderboard-range-control small { flex-basis: 100%; color: var(--danger, #b94d3f); }
+.leaderboard-range-summary { margin: 0 0 12px; gap: 4px 12px; color: var(--muted); font-size: 13px; }
+.leaderboard-range-summary strong, .leaderboard-range-strategy { color: var(--ink); }
+.leaderboard-range-strategies { flex-basis: 100%; gap: 4px 12px; }
+.leaderboard-range-strategy { display: inline-flex; align-items: center; gap: 4px; }
+.leaderboard-range-strategy i { width: 7px; height: 7px; border-radius: 50%; }

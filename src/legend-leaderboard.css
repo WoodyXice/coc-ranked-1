@@ -6,20 +6,17 @@
 }
 .legend-board-header { justify-content: space-between; }
 .legend-board-header > div { min-width: 0; }
+.legend-board-header > div:first-child { flex: 1 1 270px; }
+.legend-board-controls { margin-inline-start: auto; }
 .legend-board-heading { margin-bottom: 6px; }
 .legend-board-heading h2, .legend-board .legend-view-control { margin: 0; }
 .legend-board-heading img { flex: 0 0 auto; object-fit: contain; }
 .legend-board .legend-board-meta { color: var(--muted); font-size: 13px; }
 .legend-board-meta > * { display: inline-block; }
 .legend-board-meta > * + *::before { content: "·"; margin-inline: 6px; }
-.legend-scope-control, .legend-pages { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-.legend-pages { flex-wrap: wrap; }
-.legend-scope-control { flex-wrap: wrap; }
-.legend-scope-control label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.legend-scope-control input { width: 8ch; min-height: 30px; padding: 2px 6px; font-variant-numeric: tabular-nums; }
-.legend-scope-control small { color: #a33128; }
+.legend-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .legend-board > .legend-pages { justify-content: flex-end; margin-block: 8px; }
-.legend-pages button, .legend-pages select, .overview-tools .legend-scope-control select { width: auto; min-height: 30px; font-size: 13px; padding: 3px 8px; }
+.legend-pages button, .legend-pages select { width: auto; min-height: 30px; font-size: 13px; padding: 3px 8px; }
 .legend-board > .standings-compact-sort { display: none; }
 .legend-board-controls label { display: flex; align-items: center; gap: 7px; color: var(--soft); font-size: 14px; }
 .legend-board-controls label { min-width: 0; }

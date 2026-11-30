@@ -17,6 +17,8 @@
 }
 .overview-header, .network-heading, .network-footer { justify-content: space-between; }
 .overview-header { padding: 5px 0 17px; }
+.overview-header > div:first-child { flex: 1 1 270px; min-width: 0; }
+.overview-tools { margin-inline-start: auto; max-width: 100%; }
 .overview-header h2 { margin: 0; font-size: clamp(25px, 3.1cqw, 41px); line-height: 1.16; letter-spacing: -.045em; }
 .overview-header p, .overview-status, .overview-footnote { color: var(--overview-muted); font-size: 13px; }
 .overview-header p { margin: 7px 0 0; }

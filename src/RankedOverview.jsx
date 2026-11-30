@@ -8,8 +8,7 @@ const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFracti
 const netScore = new Intl.NumberFormat("zh-CN", { signDisplay: "exceptZero", maximumFractionDigits: 1 });
 const count = new Intl.NumberFormat("zh-CN");
 
-function subsetMetrics(entries, rows, selectedBand) {
-  if (selectedBand === null) return entries;
+function subsetMetrics(entries, rows) {
   const subset = new Map();
   for (const { playerTag } of rows) {
     if (entries.has(playerTag)) subset.set(playerTag, entries.get(playerTag));
@@ -41,7 +40,7 @@ function Metric({ label, value, name, sample, onClick }) {
   </Element>;
 }
 
-export default function RankedOverview({ rows, filteredRows = rows, selectedBand = null, bandControl, strategies,
+export default function RankedOverview({ rows, filteredRows = rows, scoped = false, coverageLabel = "战报", rangeSummary, strategies,
   metricsByTag, metricStatuses, chartScope, mapSelection, cacheStatus, board, waiting, pending, unavailable,
   accountLoading, enabled, onRefresh, onOpenVillages, onLookupPlayer, onOpenStrategies, scopeControl, emptyMessage, limit = 200 }) {
   const byUsage = useMemo(() => strategies.toSorted((a, b) => b.scoredCount - a.scoredCount || b.playerCount - a.playerCount
@@ -50,8 +49,8 @@ export default function RankedOverview({ rows, filteredRows = rows, selectedBand
   const popular = byUsage[0];
   const stars = useMemo(() => bestPlayer(filteredRows, metricsByTag, "threeStarRate", "attackCount"), [filteredRows, metricsByTag]);
   const net = useMemo(() => bestPlayer(filteredRows, metricsByTag, "averageDailyNet", "completedDays"), [filteredRows, metricsByTag]);
-  const scopedMetrics = useMemo(() => subsetMetrics(metricsByTag, filteredRows, selectedBand), [metricsByTag, filteredRows, selectedBand]);
-  const scopedStatuses = useMemo(() => subsetMetrics(metricStatuses, filteredRows, selectedBand), [metricStatuses, filteredRows, selectedBand]);
+  const scopedMetrics = useMemo(() => subsetMetrics(metricsByTag, filteredRows), [metricsByTag, filteredRows]);
+  const scopedStatuses = useMemo(() => subsetMetrics(metricStatuses, filteredRows), [metricStatuses, filteredRows]);
   const fallback = board.data?.hasTierData === false;
   const period = board.data?.resetAt ? "前两个已结束联赛日" : "近两个联赛日";
 
@@ -68,7 +67,7 @@ export default function RankedOverview({ rows, filteredRows = rows, selectedBand
       <h2>{fallback ? "官方全球杯数榜" : "传奇 I · 全球榜"}</h2>
       <p>{period}{board.data && <>
         <span> · 榜单实收 {count.format(rows.length)} 人</span>
-        <span> · {selectedBand === null ? "战报" : "本杯段战报"} {count.format(scopedMetrics.size)} / {count.format(filteredRows.length)} 人{pending ? "（收集中）" : ""}</span>
+        <span> · {coverageLabel} {count.format(scopedMetrics.size)} / {count.format(filteredRows.length)} 人{pending ? "（收集中）" : ""}</span>
         {cacheStatus && <span> · {cacheStatus}</span>}
         {unavailable > 0 && <span> · {count.format(unavailable)} 人暂缺</span>}
       </>}{board.data?.fetchedAt && <><span> · </span><time dateTime={board.data.fetchedAt}>{formatTime(board.data.fetchedAt)}（北京时间）</time></>}</p>
@@ -84,8 +83,8 @@ export default function RankedOverview({ rows, filteredRows = rows, selectedBand
     {status && <div className="overview-status" role={board.status === "error" ? "alert" : "status"}>{status}
       {!accountLoading && !enabled && onOpenVillages && <button type="button" onClick={onOpenVillages}>管理村庄与令牌</button>}
     </div>}
-    {bandControl}
-    {(selectedBand === null || filteredRows.length > 0) && <div className="overview-readings">
+    {rangeSummary}
+    {(!scoped || filteredRows.length > 0) && <div className="overview-readings">
         <Metric label="流派出场率最高" value={popular && percent.format(popular.scoredCount / recognized)}
           name={popular?.strategy} sample={popular && `${count.format(popular.scoredCount)} / ${count.format(recognized)} 场已识别进攻`}
           onClick={popular && onOpenStrategies} />

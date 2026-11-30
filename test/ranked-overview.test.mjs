@@ -46,7 +46,7 @@ test("the overview keeps its network and strategy chart distinct as leaderboard 
     ...metrics, threeStarRate: index ? 0.5 : 1, attackCount: 2, averageDailyNet: index ? 30 : 60, completedDays: 1,
   }]));
   const filteredRows = rows.slice(1);
-  const selected = { rows, filteredRows, selectedBand: 5100, limit: 2, chartScope: "reset:5100",
+  const selected = { rows, filteredRows, scoped: true, coverageLabel: "本杯段战报", limit: 2, chartScope: "reset:5100",
     board: { data: { hasTierData: true, resetAt: "2026-11-30T05:30:00.000Z" } }, enabled: true,
     metricsByTag, metricStatuses: metricsByTag, strategies: legendStrategyLeaderboard(filteredRows, metricsByTag) };
   const html = renderToStaticMarkup(createElement(CheckedOverview, selected));

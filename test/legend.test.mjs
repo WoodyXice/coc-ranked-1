@@ -147,6 +147,45 @@ test("ten thousand distinct ranked players are collected from fifty server-sized
   assert.equal(calls.length, 50);
 });
 
+test("trophy scans cross the rank limit and follow all players tied at the lower bound", async () => {
+  const item = (rank, trophies, leagueTier = legendTier) => ({ rank, trophies, leagueTier, tag: "#R" + rank });
+  const { calls, options } = apiFixture({
+    [globalPath]: { items: [item(1, 5700), item(199, 5400), item(200, 1000, { id: tierId - 1 })],
+      paging: { cursors: { after: "page2" } } },
+    [globalPath + "&after=page2"]: { items: [item(201, 5400), item(202, 5400)],
+      paging: { cursors: { after: "page3" } } },
+    [globalPath + "&after=page3"]: { items: [item(202, 5400), item(203, 5399)],
+      paging: { cursors: { after: "unneeded" } } },
+  });
+  const result = await fetchLegendLeaderboard({ token: mockToken, limit: 200, minTrophies: 5400 }, options);
+  assert.deepEqual(calls.map(call => call.path), [globalPath, globalPath + "&after=page2", globalPath + "&after=page3"]);
+  assert.deepEqual(result.trophyScan, { minTrophies: 5400, lowestTrophies: 5399, status: "covered" });
+  assert.deepEqual(result.rows.map(row => row.rank), [1, 199, 201, 202, 203]);
+});
+
+test("missing, repeated and failing trophy cursors expose only the actual official sample", async () => {
+  const item = (rank, trophies) => ({ rank, trophies, tag: "#R" + rank });
+  const first = { items: [item(1, 5523), item(200, 5446)] };
+  const args = { token: mockToken, limit: 450, minTrophies: 5400 };
+  for (const [second, status] of [[undefined, "exhausted"], [new Response(null, { status: 404 }), "interrupted"],
+    [{ items: [item(201, 5446)], paging: { cursors: { after: "p" } } }, "interrupted"]]) {
+    const { calls, options } = apiFixture(second === undefined ? { [globalPath]: first } : {
+      [globalPath]: { ...first, paging: { cursors: { after: "p" } } }, [globalPath + "&after=p"]: second,
+    });
+    const result = await fetchLegendLeaderboard(args, options);
+    assert.deepEqual(result.trophyScan, { minTrophies: 5400, lowestTrophies: 5446, status });
+    assert.equal(result.paginationInterrupted, status === "interrupted");
+    assert.equal(calls.length, second === undefined ? 1 : 2);
+  }
+  const { options, calls } = apiFixture({ [globalPath]: { items: [] } });
+  assert.deepEqual((await fetchLegendLeaderboard({ ...args, minTrophies: 0 }, options)).trophyScan,
+    { minTrophies: 0, lowestTrophies: null, status: "exhausted" });
+  for (const invalid of [-1, 3.2, "5400", Infinity]) {
+    await assert.rejects(fetchLegendLeaderboard({ ...args, minTrophies: invalid }, options), { status: 400 });
+  }
+  assert.equal(calls.length, 1);
+});
+
 test("failed, nonadvancing or repeated cursor pages leave verified rows visible and mark the interruption", async () => {
   const path = "/v1/locations/global/rankings/players?limit=2000";
   const entry = rank => ({ rank, tag: "#R" + rank, trophies: 5000 });

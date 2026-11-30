@@ -57,6 +57,18 @@ test("legend metrics batch caps work, coalesces overlapping calls, and handles i
   assert.equal(maxRunning, 4);
 });
 
+test("cup scans authorize their own ranked players without replacing the usual roster", async () => {
+  const service = createLegendMetricsService({ makeCollector: () => async tag => ({ tag }) });
+  const fetch = async floor => (await service.fetchBatch("token", ["#TOP", "#CUP", "#OTHER"], "global", 200, false, floor))
+    .entries.map(entry => entry.playerTag);
+  service.setRows("token", [{ playerTag: "#TOP" }], "global", 200);
+  service.setRows("token", [{ playerTag: "#CUP" }], "global", 200, [], 5400);
+  service.setRows("token", [{ playerTag: "#OTHER" }], "global", 200, [], 5500);
+  assert.deepEqual(await fetch(), ["#TOP"]);
+  assert.deepEqual(await fetch(5400), ["#CUP"]);
+  assert.deepEqual(await fetch(5500), ["#OTHER"]);
+});
+
 test("progressive batches publish completed players and refill the queue past a slow log", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const tags = Array.from({ length: 24 }, (_, i) => `#MOCK${i}`);

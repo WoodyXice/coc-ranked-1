@@ -3,13 +3,13 @@ import { legendDayNumber, nextLegendDayStart } from "../insights.mjs";
 
 const empty = { status: "loading", data: null, days: [], error: "" };
 
-export function useLegendSettlements(location, limit, day, active) {
+export function useLegendSettlements(location, limit, day, active, rememberScope) {
   const [saved, setSaved] = useState(null);
   const [refreshId, refresh] = useReducer(n => n + 1, 0);
   const key = JSON.stringify([location, limit, day]);
   useEffect(() => {
     if (!active || location == null || !window.cocApp?.readLegendSettlements) return;
-    let cancelled = false, timer, revision, register = true;
+    let cancelled = false, timer, revision, register = rememberScope;
     async function read() {
       let delay = 60000;
       try {
@@ -33,7 +33,7 @@ export function useLegendSettlements(location, limit, day, active) {
     }
     void read();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [key, location, limit, day, active, refreshId]);
+  }, [key, location, limit, day, active, rememberScope, refreshId]);
   return [saved?.key === key ? saved : empty, refresh];
 }
 

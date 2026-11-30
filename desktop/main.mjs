@@ -146,7 +146,8 @@ function createWindow(database, storageWarnings) {
   window.once("closed", temporaryGroups.reset);
   let temporaryLookupId = 0;
   const legendBoards = new Map();
-  const lastScope = new Map();
+  const latestQuery = new Map();
+  const latestRankQuery = new Map();
   let legendTokenRevision = 0;
   const reportSources = createReportSources(database.reports.load);
   async function savedDeveloperToken() {
@@ -155,10 +156,11 @@ function createWindow(database, storageWarnings) {
     return token;
   }
 
-  function loadLegendBoard(token, location = "global", force = false, limit = 200) {
-    const key = legendBoardKey(location, limit);
+  function loadLegendBoard(token, location = "global", force = false, limit = 200, minTrophies) {
+    const key = legendBoardKey(location, limit, minTrophies);
     const scope = key.split(":")[0];
-    lastScope.set(scope, key);
+    latestQuery.set(scope, key);
+    if (minTrophies == null) latestRankQuery.set(scope, key);
     let state = legendBoards.get(key);
     if (state?.token !== token) {
       state = { token, data: null, pending: null };
@@ -166,7 +168,8 @@ function createWindow(database, storageWarnings) {
     }
     if (state.pending) return state.pending;
     function stillCurrent() {
-      if (window.isDestroyed() || legendBoards.get(key) !== state) {
+      if (window.isDestroyed() || legendBoards.get(key) !== state
+        || (minTrophies != null && latestQuery.get(scope) !== key)) {
         throw new Error("榜单查询已过期，请重新查询。");
       }
     }
@@ -174,7 +177,7 @@ function createWindow(database, storageWarnings) {
       return Promise.resolve({ ...state.data, cachedMetrics: workbooks.samples(state.data) });
     }
     state.pending = (async () => {
-      const saved = await workbooks.restore(location);
+      const saved = minTrophies == null ? await workbooks.restore(location) : null;
       stillCurrent();
       if (!force && !state.data && saved?.requestedLimit === limit) {
         const cachedMetrics = workbooks.samples(saved);
@@ -182,11 +185,11 @@ function createWindow(database, storageWarnings) {
         state.data = saved;
         return { ...saved, cachedMetrics, fromWorkbook: true, revalidate: !freshLegendSnapshot(saved.fetchedAt) };
       }
-      const board = await fetchLegendLeaderboard({ token, location, limit });
+      const board = await fetchLegendLeaderboard({ token, location, limit, minTrophies }, { checkCurrent: stillCurrent });
       stillCurrent();
       const cachedMetrics = workbooks.samples(board);
-      legendMetrics.setRows(token, board.rows, location, limit, cachedMetrics);
-      if (lastScope.get(scope) === key) workbooks.capture(board);
+      legendMetrics.setRows(token, board.rows, location, limit, cachedMetrics, minTrophies);
+      if (minTrophies == null && latestRankQuery.get(scope) === key) workbooks.capture(board);
       state.data = board;
       return { ...board, cachedMetrics };
     })().finally(() => {
@@ -286,15 +289,16 @@ function createWindow(database, storageWarnings) {
     const revision = legendTokenRevision;
     const token = await savedDeveloperToken();
     if (legendTokenRevision !== revision) throw new Error("开发者令牌已更新，请重新查询榜单。");
-    settlements?.remember(input?.location ?? "global", input?.limit ?? 200);
-    return loadLegendBoard(token, input?.location, input?.force === true, input?.limit);
+    if (input?.minTrophies == null) settlements?.remember(input?.location ?? "global", input?.limit ?? 200);
+    return loadLegendBoard(token, input?.location, input?.force === true, input?.limit, input?.minTrophies);
   });
   bind(window, "coc:legend-settlements", input => {
     if (!settlements) throw new Error("无法读取本机结算榜数据库。");
     return settlements.read(input);
   });
   bind(window, "coc:legend-player-metrics", async (input) =>
-    legendMetrics.fetchBatch(await savedDeveloperToken(), input?.playerTags, input?.location, input?.limit, input?.progressive === true));
+    legendMetrics.fetchBatch(await savedDeveloperToken(), input?.playerTags, input?.location, input?.limit,
+      input?.progressive === true, input?.minTrophies));
   bind(window, "coc:legend-locations", async () => {
     const token = await savedDeveloperToken();
     const day = legendDayNumber(Date.now());

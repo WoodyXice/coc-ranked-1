@@ -6,8 +6,8 @@ import { useLegendPlayerMetrics } from "./legend-player-metrics.jsx";
 import { SettlementSource, useLegendSettlements } from "./legend-settlement-view.jsx";
 import { createLegendRequestCache } from "./legend-request-cache.mjs";
 import RankedOverview from "./RankedOverview.jsx";
-import TrophyBandFilter from "./TrophyBandFilter.jsx";
-import { trophyBandStart, trophyBandSummary } from "./trophy-bands.mjs";
+import LeaderboardRangeControl, { LeaderboardRangeSummary } from "./TrophyBandFilter.jsx";
+import { filterLeaderboardRows } from "./trophy-bands.mjs";
 import "./legend-leaderboard.css";
 
 const emptyRows = [];
@@ -46,8 +46,11 @@ async function loadLocations() {
 }
 
 async function loadLeaderboard(key, force) {
-  const [location, size] = key.split(":");
-  const board = await window.cocApp.fetchLegendLeaderboard({ location: location === "global" ? location : Number(location), limit: Number(size), force });
+  const [location, size, floor] = key.split(":");
+  const board = await window.cocApp.fetchLegendLeaderboard({
+    location: location === "global" ? location : Number(location), limit: Number(size), force,
+    ...(floor !== undefined && { minTrophies: Number(floor) }),
+  });
   if (!Array.isArray(board?.rows)) throw new Error("官方接口未返回榜单数据。");
   return board;
 }
@@ -228,11 +231,14 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
   const regional = scope === "regional";
   const headingId = useId();
   const regionId = useId();
-  const [limit, setLimit] = useState(() => regional ? 200 : preferredNumber("legend-global-limit", 200));
-  const [draftLimit, setDraftLimit] = useState(String(limit));
-  const [limitError, setLimitError] = useState("");
+  const [selection, setSelection] = useState(() => ({
+    kind: "rank", min: 1, max: regional ? 200 : preferredNumber("legend-global-limit", 200),
+  }));
+  const byCups = selection.kind === "cups";
+  const limit = byCups ? 200 : selection.max;
+  const minTrophies = byCups ? selection.min : undefined;
+  const customRange = byCups || selection.min > 1;
   const [view, setView] = useState("players");
-  const [selectedBand, setSelectedBand] = useState(null);
   const [settlementDay, setSettlementDay] = useState(null);
   const frozen = settlementDay !== null;
   const [playerSort, setPlayerSort] = useState({ key: "rank", ascending: true });
@@ -245,44 +251,39 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
     ?? countries.find(({ countryCode }) => countryCode === "CN")
     ?? countries[0];
   const location = !enabled ? null : regional ? region?.id ?? null : "global";
-  const [live, refreshBoard] = useLegendRequest(location === null ? null : `${location}:${limit}`, active && !frozen, loadLeaderboard, overview);
-  const [settlement, refreshSettlement] = useLegendSettlements(location, limit, settlementDay, active && enabled);
+  const requestKey = location === null ? null : [location, limit, minTrophies].filter(value => value !== undefined).join(":");
+  const [live, refreshBoard] = useLegendRequest(requestKey, active && !frozen, loadLeaderboard, overview);
+  const [settlement, refreshSettlement] = useLegendSettlements(location, limit, settlementDay, active && enabled, !frozen && !byCups);
   const board = frozen ? settlement : live;
   const activeQuery = regional && !region ? locations : board;
   const waiting = enabled && (activeQuery.status === "idle" || activeQuery.status === "loading");
   const rows = board.data?.rows ?? emptyRows;
   useLayoutEffect(() => { onBoardRows?.(rows); }, [onBoardRows, rows]);
-  const filteredRows = useMemo(() => selectedBand === null ? rows
-    : rows.filter(row => trophyBandStart(row.trophies) === selectedBand), [rows, selectedBand]);
+  const filteredRows = useMemo(() => filterLeaderboardRows(rows, selection), [rows, selection]);
   const strategyView = view === "strategies";
-  const loadAll = overview || strategyView || selectedBand !== null || playerColumns.some((column) => column.key === playerSort.key && column.metric);
+  const loadAll = overview || strategyView || customRange || playerColumns.some((column) => column.key === playerSort.key && column.metric);
   const hasTier = board.data?.hasTierData === true;
-  const liveMetrics = useLegendPlayerMetrics(live.data?.rows ?? emptyRows, {
-    active: active && enabled && !frozen, location, loadAll, limit, targetRows: frozen ? emptyRows : filteredRows,
+  const liveMetrics = useLegendPlayerMetrics(frozen ? emptyRows : filteredRows, {
+    active: active && enabled && !frozen, location, loadAll, limit, minTrophies,
     refreshKey: live.data?.fetchedAt, cachedMetrics: live.data?.cachedMetrics,
   });
   const frozenMetrics = useMemo(() => new Map((settlement.data?.cachedMetrics ?? []).map(entry => [entry.playerTag, entry])), [settlement.data]);
   const { observeRow, staleCount, staleFailedCount } = liveMetrics;
   const statuses = frozen ? frozenMetrics : liveMetrics.statuses;
-  const chartScope = `${location}:${board.data?.requestedLimit ?? limit}:${frozen ? board.data?.resetAt : liveMetrics.day}:${selectedBand ?? "all"}`;
+  const chartScope = `${location}:${frozen ? board.data?.resetAt : liveMetrics.day}:${selection.kind}:${selection.min}:${selection.max}`;
   const mapSelection = useMemo(() => ({ mode: "overlap", pair: [], single: [] }), [chartScope]);
   const metricsByTag = useMemo(() => new Map([...statuses].filter(([, entry]) => entry.metrics)
     .map(([tag, entry]) => [tag, entry.metrics])), [statuses]);
-  const bandSummary = useMemo(() => trophyBandSummary(rows, metricsByTag), [rows, metricsByTag]);
-  const sourceControl = <SettlementSource days={settlement.days} day={settlementDay} onChange={setSettlementDay} />;
-  const bandControl = enabled && location != null && (board.data
-    ? <TrophyBandFilter summary={bandSummary} selectedBand={selectedBand} onSelectBand={setSelectedBand} baselineControl={sourceControl}
-      basisLabel={frozen ? "换日快照杯数" : "实时杯数"} />
-    : <div className="trophy-bands"><div className="trophy-band-controls">{sourceControl}</div></div>);
+  const rangeSummary = board.data && <LeaderboardRangeSummary rows={rows} filteredRows={filteredRows}
+    range={selection} metricsByTag={metricsByTag} trophyScan={board.data.trophyScan} frozen={frozen} />;
   const players = useMemo(() => {
     if (overview || strategyView) return emptyRows;
     return sortLegendPlayers(filteredRows, metricsByTag, playerSort.key, playerSort.ascending ? "asc" : "desc");
   }, [filteredRows, metricsByTag, playerSort, strategyView, overview]);
   const strategies = useMemo(() => overview || strategyView ? legendStrategyLeaderboard(filteredRows, metricsByTag) : emptyRows,
     [filteredRows, metricsByTag, strategyView, overview]);
-  const received = selectedBand === null ? metricsByTag.size : filteredRows.filter(row => metricsByTag.has(row.playerTag)).length;
+  const received = frozen ? filteredRows.filter(row => metricsByTag.has(row.playerTag)).length : metricsByTag.size;
   const unavailable = frozen && !board.data?.collecting ? filteredRows.length - received
-    : selectedBand === null ? statuses.size - metricsByTag.size
     : filteredRows.filter(row => statuses.has(row.playerTag) && !metricsByTag.has(row.playerTag)).length;
   const metricsPending = frozen ? Boolean(board.data?.collecting && received < filteredRows.length) : liveMetrics.pendingCount > 0;
   const cacheStatus = frozen ? "13:30 换日快照" : [board.data?.fromWorkbook && "本地榜单", staleCount > 0 && `${staleCount} 人沿用缓存`,
@@ -290,29 +291,16 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
   const ownInTable = selectedTag && rows.some((row) => row.playerTag === selectedTag);
   const profileRank = Number.isSafeInteger(selectedStanding?.rank) && selectedStanding.rank > 0 ? selectedStanding.rank : null;
   const profileTrophies = selectedStanding?.trophies;
-  const showProfile = !frozen && selectedBand === null && !regional && selectedTag && !ownInTable && (profileRank !== null || Number.isFinite(profileTrophies));
+  const showProfile = !frozen && !customRange && !regional && selectedTag && !ownInTable && (profileRank !== null || Number.isFinite(profileTrophies));
   const range = regional ? "地区" : "全球";
   const heading = board.data?.hasTierData === false ? `官方${range}杯数榜` : hasTier ? `传奇 I ${range}榜` : `${range}排行榜`;
-  const scopeControl = !regional && !frozen && <form className="legend-scope-control" onSubmit={event => {
-    event.preventDefault();
-    const digits = draftLimit.trim().normalize("NFKC");
-    const next = Number(digits);
-    if (!/^\d+$/.test(digits) || !Number.isSafeInteger(next) || next < 1) {
-      setLimitError("请输入有效的正整数");
-      return;
-    }
-    setLimitError("");
-    setDraftLimit(String(next));
-    setLimit(next);
-    savePreference("legend-global-limit", next);
-  }}>
-    <label>榜单前 <input aria-label="榜单范围" inputMode="numeric" value={draftLimit}
-      aria-invalid={!!limitError} onFocus={event => event.target.select()} onChange={event => {
-        setDraftLimit(event.target.value); setLimitError("");
-      }} /> 人</label>
-    <button type="submit">应用</button>
-    {limitError && <small role="alert">{limitError}</small>}
-  </form>;
+  const scopeControl = enabled && location != null && <>
+    <SettlementSource days={settlement.days} day={settlementDay} onChange={setSettlementDay} />
+    <LeaderboardRangeControl range={selection} onApply={next => {
+      setSelection(next);
+      if (!regional && !frozen && next.kind === "rank") savePreference("legend-global-limit", next.max);
+    }} />
+  </>;
 
   function refresh() {
     if (regional && !region) refreshLocations();
@@ -321,11 +309,12 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
   }
   const emptySnapshot = frozen && !board.data ? "尚无该联赛日的 13:30 快照。可选择其他日期或实时榜单，自动采样需要软件在换日时段运行。" : "";
 
-  if (overview) return <RankedOverview rows={rows} filteredRows={filteredRows} bandControl={bandControl} selectedBand={selectedBand}
+  if (overview) return <RankedOverview rows={rows} filteredRows={filteredRows} rangeSummary={rangeSummary}
+    coverageLabel={byCups ? "本杯段战报" : customRange ? "范围内战报" : "战报"} scoped={customRange}
     strategies={strategies} metricsByTag={metricsByTag}
     metricStatuses={statuses} chartScope={chartScope} mapSelection={mapSelection} cacheStatus={cacheStatus}
     board={board} waiting={waiting} pending={metricsPending} unavailable={unavailable} scopeControl={scopeControl}
-    limit={frozen ? board.data?.requestedLimit : limit} emptyMessage={emptySnapshot}
+    limit={byCups ? 0 : limit} emptyMessage={emptySnapshot}
     accountLoading={accountLoading} enabled={enabled} onRefresh={refresh}
     onOpenVillages={onOpenVillages} onLookupPlayer={onLookupPlayer}
     onOpenStrategies={() => { setView("strategies"); onOpenGlobal?.(); }} />;
@@ -350,11 +339,10 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
             {cacheStatus && <span>{cacheStatus}</span>}
             {board.data.hasTierData === false && <span>接口未返回段位</span>}
             {board.data.paginationInterrupted ? <span>{frozen ? "采样时榜单分页中断" : "榜单分页中断，可刷新重试"}</span>
-              : !regional && rows.length < (board.data.requestedLimit ?? limit) && <span>已显示本次接口返回的全部可用玩家</span>}
+              : !byCups && !regional && rows.length < limit && <span>已显示实收名单</span>}
           </p>}
         </div>
         <div className="legend-board-controls">
-          {scopeControl}
           {regional && countries.length > 0 && <label htmlFor={regionId}>地区
             <select id={regionId} value={region.id} onChange={event => {
               const id = Number(event.target.value);
@@ -364,10 +352,11 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
               {countries.map((item) => <option key={item.id} value={item.id}>{regionName(item)}</option>)}
             </select>
           </label>}
+          {scopeControl}
           <button type="button" disabled={!enabled || waiting} onClick={refresh}>刷新榜单</button>
         </div>
       </header>
-      {bandControl}
+      {rangeSummary}
 
       {showProfile && <dl className="legend-player-summary" aria-label="当前村庄个人资料">
         <div><dt>当前村庄</dt><dd>{selectedTag}</dd></div>
