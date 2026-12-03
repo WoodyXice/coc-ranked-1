@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ArmyLineup, { ArmyAttribution, hasLineup } from "./ArmyLineup.jsx";
 import { formatDuration, formatShortTime, formatTime } from "./battle-time.mjs";
-import { DEFENSE_TOP_N, attackEquipmentIds, compareRows, defenseRanks, myAttacksByOpponent } from "../insights.mjs";
+import { DEFENSE_TOP_N, attackEquipmentIds, compareRows, defenseRanks, myAttacksByOpponent, strategyLabel } from "../insights.mjs";
 
 const number = new Intl.NumberFormat("zh-CN");
 const signed = new Intl.NumberFormat("zh-CN", { signDisplay: "exceptZero" });
@@ -109,7 +109,7 @@ function ArmyHistory({ history, player, focusEquipment }) {
       <h3>{player.playerName || player.playerTag} 已获取的进攻阵容</h3>
       {history.map((battle, index) => {
         const timestamp = battle.battleTimestamp || battle.timestamp;
-        const strategy = battle.strategy || "已获取阵容";
+        const strategy = (battle.strategy && strategyLabel(battle.strategy)) || "已获取阵容";
         const gear = focusEquipment ? attackEquipmentIds(battle.army) : null;
         const carried = !!focusEquipment?.ids?.length && focusEquipment.ids.every((id) => gear.has(id));
         const facts = [
@@ -127,7 +127,7 @@ function ArmyHistory({ history, player, focusEquipment }) {
                 {facts.length > 0 && " · " + facts.join(" · ")}
               </span>
             </div>
-            <ArmyLineup army={battle.army} label={[battle.strategy, "进攻阵容"].filter(Boolean).join(" · ")} />
+            <ArmyLineup army={battle.army} label={[battle.strategy && strategyLabel(battle.strategy), "进攻阵容"].filter(Boolean).join(" · ")} />
           </div>
         );
       })}

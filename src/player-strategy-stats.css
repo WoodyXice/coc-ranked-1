@@ -38,3 +38,4 @@
   .query-card.player-strategy-stats { padding-inline: 10px; }
   .player-strategy-stats .player-strategy-table :is(th, td) { padding-inline: 4px; }
 }
+.strategy-variants { display: block; margin-top: 2px; color: var(--muted, #6f7177); font-size: 12px; font-weight: 400; }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { legendTrophyBandStrategies, strategiesWithOther } from "../insights.mjs";
+import { compactStrategies, expandStrategies, legendTrophyBandStrategies, strategiesWithOther } from "../insights.mjs";
 import { formatTime } from "./battle-time.mjs";
 import StrategyPie from "./StrategyPie.jsx";
 import { styleColors } from "./strategy-search.mjs";
@@ -20,13 +20,13 @@ function readSnapshot(scope) {
   } catch { return null; }
 }
 
-// One compact entry per board row: [trophies] or [trophies, [[strategy, scoredCount, threeStarCount], ...]].
+// One compact entry per board row: [trophies] or [trophies, compactStrategies(...)].
 function takeSnapshot(rows, metricsByTag, day) {
   const players = [];
   for (const { playerTag, trophies } of rows) {
     if (!Number.isFinite(trophies)) continue;
     const metrics = metricsByTag.get(playerTag);
-    players.push(metrics ? [trophies, strategiesWithOther(metrics).map(s => [s.strategy, s.scoredCount, s.threeStarCount])] : [trophies]);
+    players.push(metrics ? [trophies, compactStrategies(strategiesWithOther(metrics))] : [trophies]);
   }
   return { day, takenAt: new Date().toISOString(), playerCount: rows.length, reportedCount: metricsByTag.size, players };
 }
@@ -37,8 +37,7 @@ export function compactBands(players, width, maxSlices = 7) {
   players.forEach(([trophies, strategies], index) => {
     const playerTag = String(index);
     rows.push({ playerTag, trophies });
-    if (strategies) metrics.set(playerTag, { strategies: strategies.map(([strategy, scoredCount, threeStarCount]) =>
-      ({ strategy, scoredCount, threeStarCount })) });
+    if (strategies) metrics.set(playerTag, { strategies: expandStrategies(strategies) });
   });
   return legendTrophyBandStrategies(rows, metrics, { width, maxSlices });
 }
@@ -82,7 +81,8 @@ function BandCard({ band, onOpen }) {
         label={`${label}流派占比饼图，详细比例见旁边的列表`} /></div>
       <ol className="band-legend">{slices.map((slice, index) =>
         <li key={slice.strategy} className={active === index ? "active-row" : undefined}
-          onPointerEnter={() => setActive(index)} onPointerLeave={() => setActive(null)} title={otherNote(slice)}>
+          onPointerEnter={() => setActive(index)} onPointerLeave={() => setActive(null)}
+          title={otherNote(slice) ?? slice.variants?.map(v => `${v.strategy} ${count.format(v.scoredCount)} 场`).join("、")}>
           <span className="color-key" style={{ background: slice.color }} />
           <span className="band-name">{slice.strategy}</span>
           <strong>{percent.format(slice.share)}</strong>
@@ -90,6 +90,27 @@ function BandCard({ band, onOpen }) {
         </li>)}</ol>
     </div> : <p className="band-empty">暂无有星数的进攻</p>}
   </article>;
+}
+
+// 气球冰狗 and 火球拆阵 slices hold their sub-styles; each family gets its own table under the pie.
+function VariantBreakdown({ slices }) {
+  const families = slices.filter(slice => slice.variants?.length);
+  if (!families.length) return null;
+  return <div className="band-variants">{families.map(slice =>
+    <section key={slice.strategy} aria-label={`${slice.strategy}细分`}>
+      <h5><span className="color-key" style={{ background: slice.color }} />{slice.strategy}细分
+        <small>{count.format(slice.scoredCount)} 场</small></h5>
+      <table className="band-table">
+        <thead><tr><th scope="col">细分</th><th scope="col">占该流派</th><th scope="col">场数</th><th scope="col">三星率</th><th scope="col">使用人数</th></tr></thead>
+        <tbody>{slice.variants.map(variant => <tr key={variant.strategy}>
+          <th scope="row">{variant.strategy}</th>
+          <td><strong>{percent.format(variant.share)}</strong></td>
+          <td>{count.format(variant.scoredCount)}</td>
+          <td>{variant.scoredCount ? percent.format(variant.threeStarCount / variant.scoredCount) : "—"}</td>
+          <td>{variant.playerCount ? count.format(variant.playerCount) : "—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </section>)}</div>;
 }
 
 function BandDetail({ band }) {
@@ -117,6 +138,7 @@ function BandDetail({ band }) {
         })}</tbody>
       </table>
     </div> : <p className="band-empty">暂无有星数的进攻</p>}
+    <VariantBreakdown slices={slices} />
   </article>;
 }
 
@@ -128,7 +150,7 @@ export function BandWidthControl({ width, onWidth }) {
 }
 
 // One trophy band at a time with a band picker, or every band at once with 「显示全部」.
-// players: [trophies] or [trophies, [[strategy, scoredCount, threeStarCount], ...]].
+// players: [trophies] or [trophies, compactStrategies(...)].
 export function TrophyBandPanel({ players, label, description, tools }) {
   const [width, setWidth] = useState(100);
   const [chosen, setChosen] = useState(null);

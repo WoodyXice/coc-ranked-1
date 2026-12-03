@@ -6,7 +6,7 @@ import { decodeArmyShareCode } from "../collector.mjs";
 import { workbookBytes } from "../files.mjs";
 import {
   armySets, attacksWithEquipment, defenseRanks, equipmentUsage, legendPlayerMetrics,
-  legendStrategyLeaderboard, legendTrophyBandStrategies, strategiesWithOther, myAttacksByOpponent, playerStrategySamples, playerStrategyStats, sortLegendPlayers,
+  legendStrategyLeaderboard, legendTrophyBandStrategies, mergeStrategyFamilies, strategyLabel, strategiesWithOther, myAttacksByOpponent, playerStrategySamples, playerStrategyStats, sortLegendPlayers,
 } from "../insights.mjs";
 
 function strategyOf(code) {
@@ -41,24 +41,26 @@ test("player strategy metrics keep distinct unknowns and use each observed score
     { strategy: "天女蓝胖", stars: null, destruction: 80 },
     { strategy: "天女蓝胖", stars: 4, destruction: 101 },
     { strategy: "其他", stars: 0, destruction: 0 },
-    { strategy: "其他蓝胖", stars: null, destruction: null },
+    { strategy: "龙流", stars: null, destruction: null },
     { strategy: "未分类", stars: null, destruction: 50 },
     { strategy: "", stars: 0 },
     { stars: 3, destruction: 100 },
     null,
   ]);
   assert.deepEqual(stats.map(({ strategy, count }) => [strategy, count]),
-    [["天女蓝胖", 4], [null, 3], ["其他", 1], ["其他蓝胖", 1]]);
+    [["蓝胖", 4], [null, 3], ["龙流", 1], ["其他", 1]]);
+  // 天女蓝胖 counts under 蓝胖 and stays visible in the split.
   assert.deepEqual(stats[0], {
-    strategy: "天女蓝胖", count: 4, scoredCount: 2, threeStarCount: 1, destructionCount: 2,
+    strategy: "蓝胖", count: 4, scoredCount: 2, threeStarCount: 1, destructionCount: 2,
+    variants: [{ strategy: "天女蓝胖", count: 4, scoredCount: 2, threeStarCount: 1 }],
     threeStarRate: 0.5, averageDestruction: 90,
   });
   assert.equal(stats[1].averageDestruction, 75);
   assert.equal(stats[1].threeStarRate, 0.5);
-  assert.equal(stats[2].threeStarRate, 0);
-  assert.equal(stats[2].averageDestruction, 0);
-  assert.equal(stats[3].threeStarRate, null);
-  assert.equal(stats[3].averageDestruction, null);
+  assert.equal(stats[3].threeStarRate, 0);
+  assert.equal(stats[3].averageDestruction, 0);
+  assert.equal(stats[2].threeStarRate, null);
+  assert.equal(stats[2].averageDestruction, null);
   assert.deepEqual(playerStrategyStats(), []);
 });
 
@@ -88,8 +90,8 @@ test("Legend board metrics use up to sixteen attacks across the two latest leagu
   const today = legendRows("2026-11-27", 40, { stars: 3 });
   const yesterday = legendRows("2026-11-26", 20);
   yesterday[7].timestamp = "2026-11-27T04:59:59.900Z";
-  yesterday[6].strategy = "天女蓝胖";
-  yesterday[7].strategy = "天女蓝胖";
+  yesterday[6].strategy = "超级大雪怪";
+  yesterday[7].strategy = "超级大雪怪";
   const attacks = [
     ...today,
     ...yesterday,
@@ -108,7 +110,7 @@ test("Legend board metrics use up to sixteen attacks across the two latest leagu
     strategy: "龙流", strategyCount: 14,
     strategies: [
       { strategy: "龙流", count: 14, scoredCount: 14, threeStarCount: 8 },
-      { strategy: "天女蓝胖", count: 2, scoredCount: 2, threeStarCount: 0 },
+      { strategy: "超级大雪怪", count: 2, scoredCount: 2, threeStarCount: 0 },
     ],
     otherScoredCount: 0, otherThreeStarCount: 0, attackCount: 16, threeStarRate: 0.5,
     averageDailyAttack: 240, attackDays: 2,
@@ -175,8 +177,8 @@ test("Legend strategy board pools scored attacks per named strategy within the s
     })),
   }, now);
   const entries = new Map([
-    ["#A", playerMetrics([["龙流", 3], ["天女蓝胖", 2], ["天女蓝胖", 2], ["其他", 3], ["未识别", 3]])],
-    ["#B", playerMetrics([["龙流", 3], ["龙流", 3], ["龙流", null], ["巨矛投手", null], ["天女蓝胖", 3]])],
+    ["#A", playerMetrics([["龙流", 3], ["超级大雪怪", 2], ["超级大雪怪", 2], ["其他", 3], ["未识别", 3]])],
+    ["#B", playerMetrics([["龙流", 3], ["龙流", 3], ["龙流", null], ["巨矛投手", null], ["超级大雪怪", 3]])],
     ["#C", playerMetrics([["龙流", 3], ["龙流", 3]])],
     ["#D", playerMetrics([["龙流", 1], ["龙流", 1], ["龙流", 1], ["龙流", 1], ["龙流", 1]])],
     ["#OTHER", playerMetrics([["巨矛投手", 3]])],
@@ -187,7 +189,7 @@ test("Legend strategy board pools scored attacks per named strategy within the s
   const board = legendStrategyLeaderboard(rows.toReversed(), entries);
   assert.deepEqual(board.map(({ strategy, scoredCount, threeStarCount, threeStarRate, playerCount }) =>
     [strategy, scoredCount, threeStarCount, threeStarRate, playerCount]), [
-    ["龙流", 10, 5, 0.5, 4], ["天女蓝胖", 3, 1, 1 / 3, 2],
+    ["龙流", 10, 5, 0.5, 4], ["超级大雪怪", 3, 1, 1 / 3, 2],
   ]);
   // Equal rates prefer the larger sample, then the official board rank.
   assert.deepEqual(board[0].topPlayers, [
@@ -332,11 +334,9 @@ test("fireball entries need a ground Grand Warden with Fireball plus earthquakes
   assert.equal(strategyOf("h2e22u3x66-4x84-4x7"), "火球拆阵");
   assert.equal(strategyOf("h2e22u3x66-4x7s1x53"), "火球拆阵");
   assert.equal(strategyOf("h2u3x66-4x7s3x10"), "超级女巫流");
-  // 四王拆阵 adds the queen's Giant Arrow and the Dragon Duke's Rocket Backpack.
-  assert.equal(strategyOf("h1e17-2e22-7e53u3x66-4x7s5x10"), "四王拆阵");
-  assert.equal(strategyOf("h1e17-2e22-7e53u3x66-4x7s4x10"), "火球拆阵");
-  assert.equal(strategyOf("h1e17-2e22-7e53u3x66-4x7s1x53"), "四王拆阵");
-  assert.equal(strategyOf("h1e15-2e22-7e53u3x66-4x7s5x10"), "火球拆阵");
+  // The former 四王拆阵 split is plain 火球拆阵.
+  assert.equal(strategyOf("h1e17-2e22-7e53u3x66-4x7s5x10"), "火球拆阵");
+  assert.equal(strategyOf("h1e17-2e22-7e53u3x66-4x7s1x53"), "火球拆阵");
   assert.equal(getReport({ source: "import", counts: [{ name: "四王拆阵", count: 2 }] }).rows[0].name, "火球拆阵");
 });
 
@@ -344,14 +344,44 @@ test("balloon styles count trained balloon squads and ice hounds including the c
   assert.equal(strategyOf("u15x199"), "气球流");
   assert.equal(strategyOf("u15x199-3x63-1x23"), "气球流");
   assert.equal(strategyOf("u15x199-6x8"), "气球流");
-  assert.equal(strategyOf("u10x199-2x76"), "气球冰狗");
-  assert.equal(strategyOf("u10x199-1x76i1x76"), "气球冰狗");
+  assert.equal(strategyOf("u10x199-2x76"), "其他气球冰狗");
+  assert.equal(strategyOf("u10x199-1x76i1x76"), "其他气球冰狗");
   assert.equal(strategyOf("u15x199-1x76"), "气球流");
   assert.notEqual(strategyOf("u9x199-2x76"), "气球冰狗");
 });
 
-test("P.E.K.K.A-Titan and Ruin Witch armies count as 其他", () => {
-  assert.equal(strategyOf("u2x9-2x95-4x7"), "其他");
+test("气球冰狗 splits into 火球狗球 and 反击狗球 by hero gear and spells", () => {
+  // 火球狗球: Grand Warden with Fireball plus the Minion Prince's Portal Pendant or a Recall Spell.
+  assert.equal(strategyOf("h2e22-6e61u10x199-2x76"), "火球狗球");
+  assert.equal(strategyOf("h2e22u10x199-2x76s1x53"), "火球狗球");
+  assert.equal(strategyOf("h2e22u10x199-2x76"), "其他气球冰狗");
+  assert.equal(strategyOf("h6e61u10x199-2x76s1x53"), "其他气球冰狗");
+  // 反击狗球: Dragon Duke with Revenge Deck, no Fireball, no Portal Pendant, at least two Ice Block spells.
+  assert.equal(strategyOf("h7e60u10x199-2x76s2x109"), "反击狗球");
+  assert.equal(strategyOf("h7e60u10x199-2x76s1x109"), "其他气球冰狗");
+  assert.equal(strategyOf("h7e60-6e61u10x199-2x76s2x109"), "其他气球冰狗");
+  assert.equal(strategyOf("h2e22-7e60u10x199-2x76s2x109"), "其他气球冰狗");
+  // 气球冰狗 proper: none of the above, with the queen carrying Giant Arrow; the rest is 其他气球冰狗.
+  assert.equal(strategyOf("h1e17u10x199-2x76"), "气球冰狗");
+  assert.equal(strategyOf("h1e15u10x199-2x76"), "其他气球冰狗");
+  assert.equal(strategyOf("u10x199-2x76"), "其他气球冰狗");
+  assert.equal(strategyOf("h1e17-2e22-6e61u10x199-2x76"), "火球狗球");
+  assert.equal(strategyOf("h1e17-7e60u10x199-2x76s2x109"), "反击狗球");
+  const report = getReport({ source: "import", counts: [
+    { name: "火球狗球", count: 3 }, { name: "反击狗球", count: 2 }, { name: "气球冰狗", count: 1 }, { name: "四王拆阵", count: 1 },
+  ] });
+  assert.deepEqual(report.rows.map(({ name, count, details }) => [name, count, details.map(d => d.name)]), [
+    ["气球冰狗", 6, ["火球狗球", "反击狗球", "气球冰狗"]],
+    ["火球拆阵", 1, []],
+  ]);
+});
+
+test("throwers need seven, P.E.K.K.A-Titan squads and Ruin Witch armies count as 其他", () => {
+  assert.equal(strategyOf("u7x132"), "巨矛投手");
+  assert.notEqual(strategyOf("u6x132"), "巨矛投手");
+  assert.equal(strategyOf("u3x204-4x7"), "其他");
+  assert.notEqual(strategyOf("u2x204-4x7"), "其他");
+  assert.notEqual(strategyOf("u2x9-2x95-4x7"), "其他");
   assert.equal(strategyOf("u12x109"), "其他");
 });
 
@@ -463,9 +493,9 @@ test("Legend trophy bands split players by trophies and count each player's scor
     { playerTag: "#E", rank: 5, trophies: 5499 },
   ];
   const metrics = new Map([
-    ["#A", { strategies: [{ strategy: "龙流", scoredCount: 3, threeStarCount: 2 }, { strategy: "天女蓝胖", scoredCount: 1, threeStarCount: 1 }] }],
+    ["#A", { strategies: [{ strategy: "龙流", scoredCount: 3, threeStarCount: 2 }, { strategy: "超级大雪怪", scoredCount: 1, threeStarCount: 1 }] }],
     ["#B", { strategies: [{ strategy: "龙流", scoredCount: 4, threeStarCount: 1 }, { strategy: "根蔓", scoredCount: 0, threeStarCount: 0 }] }],
-    ["#C", { strategies: [{ strategy: "天女蓝胖", scoredCount: 8, threeStarCount: 6 }] }],
+    ["#C", { strategies: [{ strategy: "超级大雪怪", scoredCount: 8, threeStarCount: 6 }] }],
     ["#D", { strategies: [] }],
   ]);
   const bands = legendTrophyBandStrategies(rows, metrics);
@@ -474,12 +504,51 @@ test("Legend trophy bands split players by trophies and count each player's scor
     [5600, 5699, 2, 2, 8], [5500, 5599, 2, 2, 8], [5400, 5499, 1, 0, 0],
   ]);
   assert.deepEqual(bands[0].slices.map(({ strategy, scoredCount, threeStarCount, playerCount, share }) =>
-    [strategy, scoredCount, threeStarCount, playerCount, share]), [["龙流", 7, 3, 2, 7 / 8], ["天女蓝胖", 1, 1, 1, 1 / 8]]);
+    [strategy, scoredCount, threeStarCount, playerCount, share]), [["龙流", 7, 3, 2, 7 / 8], ["超级大雪怪", 1, 1, 1, 1 / 8]]);
   assert.deepEqual(bands[2].slices, []);
 
   const wide = legendTrophyBandStrategies(rows, metrics, { width: 200 });
   assert.deepEqual(wide.map(({ min, playerCount }) => [min, playerCount]), [[5600, 2], [5400, 3]]);
   assert.deepEqual(legendTrophyBandStrategies(rows, metrics, { width: 50 }).map(({ min }) => min), [5650, 5600, 5550, 5500, 5450]);
+});
+
+test("Legend trophy bands count 气球冰狗 sub-styles under one slice, keep the split and fold old 四王拆阵 into 火球拆阵", () => {
+  const rows = [{ playerTag: "#A", trophies: 5000 }, { playerTag: "#B", trophies: 5010 }];
+  const metrics = new Map([
+    ["#A", { strategies: [{ strategy: "火球狗球", scoredCount: 3, threeStarCount: 2 }, { strategy: "反击狗球", scoredCount: 1, threeStarCount: 1 }] }],
+    ["#B", { strategies: [{ strategy: "气球冰狗", scoredCount: 4, threeStarCount: 1 }, { strategy: "四王拆阵", scoredCount: 2, threeStarCount: 2 }] }],
+  ]);
+  const [band] = legendTrophyBandStrategies(rows, metrics);
+  assert.deepEqual(band.slices.map(({ strategy, scoredCount, threeStarCount, playerCount }) => [strategy, scoredCount, threeStarCount, playerCount]),
+    [["气球冰狗", 8, 4, 2], ["火球拆阵", 2, 2, 1]]);
+  assert.deepEqual(band.slices[0].variants.map(({ strategy, scoredCount, playerCount, share }) => [strategy, scoredCount, playerCount, share]),
+    [["火球狗球", 3, 1, 3 / 8], ["反击狗球", 1, 1, 1 / 8], ["气球冰狗", 4, 1, 4 / 8]]);
+  assert.equal(band.slices[1].variants, undefined);
+});
+
+test("sub-styles count under 气球冰狗 and 火球拆阵 in personal stats, samples, metrics and the strategy leaderboard", () => {
+  const attacks = [
+    { strategy: "火球狗球", stars: 3, destruction: 100 },
+    { strategy: "反击狗球", stars: 2, destruction: 90 },
+    { strategy: "气球冰狗", stars: null, destruction: null },
+    { strategy: "四王拆阵", stars: 3, destruction: 100 },
+  ];
+  const stats = playerStrategyStats(attacks);
+  assert.deepEqual(stats.map(({ strategy, count, scoredCount, threeStarCount }) => [strategy, count, scoredCount, threeStarCount]),
+    [["气球冰狗", 3, 2, 1], ["火球拆阵", 1, 1, 1]]);
+  assert.deepEqual(stats[0].variants.map(({ strategy, count, scoredCount }) => [strategy, count, scoredCount]),
+    [["火球狗球", 1, 1], ["反击狗球", 1, 1], ["气球冰狗", 1, 0]]);
+  assert.equal(playerStrategySamples(attacks, "气球冰狗").triple.strategy, "火球狗球");
+  assert.equal(strategyLabel("火球狗球"), "气球冰狗 · 火球狗球");
+  assert.equal(strategyLabel("气球冰狗"), "气球冰狗");
+
+  const merged = mergeStrategyFamilies([{ strategy: "四王拆阵", count: 2, scoredCount: 2, threeStarCount: 1 },
+    { strategy: "火球拆阵", count: 1, scoredCount: 1, threeStarCount: 1 }, { strategy: "龙流", count: 1, scoredCount: 1, threeStarCount: 0 }]);
+  assert.deepEqual(mergeStrategyFamilies(merged), merged);
+  assert.deepEqual(merged.map(({ strategy, count }) => [strategy, count]), [["火球拆阵", 3], ["龙流", 1]]);
+  const board = legendStrategyLeaderboard([{ playerTag: "#A", playerName: "A", rank: 1 }], new Map([["#A", { strategies: [
+    { strategy: "四王拆阵", scoredCount: 2, threeStarCount: 1 }, { strategy: "火球拆阵", scoredCount: 1, threeStarCount: 1 }] }]]));
+  assert.deepEqual(board.map(({ strategy, scoredCount, playerCount }) => [strategy, scoredCount, playerCount]), [["火球拆阵", 3, 1]]);
 });
 
 test("Legend trophy bands merge the smallest strategies into 其他", () => {
@@ -503,4 +572,12 @@ test("Legend trophy bands show unrecognised attacks as 其他 together with the 
   assert.deepEqual([band.slices[2].unrecognized, band.slices[2].merged, band.scoredTotal], [5, ["丙"], 14]);
   const [roomy] = legendTrophyBandStrategies([{ playerTag: "#A", trophies: 5000 }], players, { maxSlices: 4 });
   assert.deepEqual(roomy.slices.map(({ strategy }) => strategy), ["甲", "乙", "丙", "其他"]);
+});
+
+test("battle labels show the parent style first and remainders as the parent alone", () => {
+  assert.equal(strategyLabel("天女蓝胖"), "蓝胖 · 天女蓝胖");
+  assert.equal(strategyLabel("其他蓝胖"), "蓝胖");
+  assert.equal(strategyLabel("其他气球冰狗"), "气球冰狗");
+  assert.equal(strategyLabel("四王拆阵"), "火球拆阵");
+  assert.equal(strategyLabel("龙流"), "龙流");
 });

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, session, shell } from "electron";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
@@ -192,13 +192,21 @@ function createWindow(database, storageWarnings) {
   // The census file keeps public leaderboard data and per-player strategy counts only.
   const censusDirectory = resolve(app.getPath("userData"), "传奇普查");
   const censusFile = resolve(censusDirectory, "census.json");
+  const previousCensusFile = resolve(censusDirectory, "census-previous.json");
+  const writeCensus = (file, value) => {
+    mkdirSync(censusDirectory, { recursive: true });
+    writeFileSync(file + ".tmp", JSON.stringify(value));
+    renameSync(file + ".tmp", file);
+  };
   const census = createLegendCensus({
     makeSource: token => createLegendCensusSource(token),
     load: () => { try { return JSON.parse(readFileSync(censusFile, "utf8")); } catch { return null; } },
-    save: value => {
-      mkdirSync(censusDirectory, { recursive: true });
-      writeFileSync(censusFile + ".tmp", JSON.stringify(value));
-      renameSync(censusFile + ".tmp", censusFile);
+    save: value => writeCensus(censusFile, value),
+    // The census being replaced stays on disk until the new one completes.
+    archive: {
+      load: () => { try { return JSON.parse(readFileSync(previousCensusFile, "utf8")); } catch { return null; } },
+      save: value => writeCensus(previousCensusFile, value),
+      clear: () => rmSync(previousCensusFile, { force: true }),
     },
     publish: summary => {
       if (!contents.isDestroyed() && contents.mainFrame?.url === rendererUrl) contents.send("coc:census-progress", summary);

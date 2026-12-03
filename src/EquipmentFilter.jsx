@@ -3,6 +3,7 @@ import catalog from "./army-icons.json";
 import ArmyLineup, { ArmyAttribution } from "./ArmyLineup.jsx";
 import {
   MAX_FILTER_HEROES, MAX_GEAR_PER_HERO, armySets, attacksWithEquipment, equipmentByHero, equipmentUsage, playerStats,
+  strategyFamily,
 } from "../insights.mjs";
 
 const number = new Intl.NumberFormat("zh-CN");
@@ -46,7 +47,8 @@ export default function EquipmentFilter({ attacks = emptyRows, classifiedAttacks
     const labels = new Map(classifiedAttacks.map(({ id, strategy }) => [id, strategy]));
     const counts = new Map();
     for (const attack of matching) {
-      const strategy = labels.get(attack.id) || attack.strategy;
+      const name = labels.get(attack.id) || attack.strategy;
+      const strategy = strategyFamily(name) ?? name;
       if (!strategy) continue;
       if (!counts.has(attack.playerTag)) counts.set(attack.playerTag, new Map());
       const player = counts.get(attack.playerTag);

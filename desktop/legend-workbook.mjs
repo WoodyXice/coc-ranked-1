@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { finished } from "node:stream/promises";
 import ExcelJS from "exceljs";
 import unzipper from "unzipper";
+import { mergeStrategyFamilies, strategyFamily } from "../insights.mjs";
 
 const version = 2;
 const headings = {
@@ -79,6 +80,22 @@ function validate({ board, entries }) {
   return styles;
 }
 
+// The 流派明细 sheet lists sub-styles (火球狗球, 四王拆阵, ...) on their own rows; reading merges them back under
+// 气球冰狗 and 火球拆阵. The parent's lineup sample is written on its first row.
+function styleRows(strategies = []) {
+  return strategies.flatMap(({ variants, sampleArmy, ...entry }) => variants?.length
+    ? variants.map((variant, index) => ({ ...variant, ...(index === 0 && sampleArmy && { sampleArmy }) }))
+    : [{ ...entry, ...(sampleArmy && { sampleArmy }) }]);
+}
+
+function mergedMetrics(metrics) {
+  if (!metrics) return metrics;
+  const strategies = mergeStrategyFamilies(metrics.strategies);
+  const strategy = strategyFamily(metrics.strategy) ?? metrics.strategy;
+  const primary = strategies.find(entry => entry.strategy === strategy);
+  return { ...metrics, strategy, ...(primary && { strategyCount: primary.count }), strategies };
+}
+
 function sheet(workbook, name) {
   const titles = headings[name];
   const out = workbook.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
@@ -91,8 +108,11 @@ function sheet(workbook, name) {
 }
 
 export async function writeLegendWorkbook(path, snapshot) {
-  const styleCount = validate(snapshot);
-  const { board, entries } = snapshot;
+  validate(snapshot);
+  const board = snapshot.board;
+  const entries = snapshot.entries.map(entry => entry.metrics
+    ? { ...entry, metrics: { ...entry.metrics, strategies: styleRows(entry.metrics.strategies) } } : entry);
+  const styleCount = validate({ board, entries });
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${randomUUID()}.tmp`;
   const file = await open(temporary, "wx", 0o600);
@@ -212,7 +232,7 @@ export async function readLegendWorkbook(path, expectedLimit) {
     for (const entry of entries) {
       const used = styles.get(entry.playerTag) ?? [];
       requireValid(expectedStyles.get(entry.playerTag) === used.length);
-      if (entry.metrics) entry.metrics.strategies = used;
+      if (entry.metrics) entry.metrics = mergedMetrics({ ...entry.metrics, strategies: used });
       styles.delete(entry.playerTag);
     }
     requireValid(!styles.size);

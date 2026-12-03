@@ -1,4 +1,4 @@
-import { legendDayNumber, strategiesWithOther } from "../insights.mjs";
+import { compactStrategies, legendDayNumber, strategiesWithOther } from "../insights.mjs";
 
 // Legend I census: merge every country's Legend I board, then follow recent opponents.
 // Players in thinly covered 100-trophy bands are expanded first, so the census reaches
@@ -52,11 +52,13 @@ export function censusSummary(state) {
   };
 }
 
-// Compact rows for the trophy-band charts: [trophies] or [trophies, [[strategy, scoredCount, threeStarCount], ...]].
+// Compact rows for the trophy-band charts: [trophies] or [trophies, [[strategy, scoredCount, threeStarCount, variants?], ...]],
+// variants being [[subStrategy, scoredCount, threeStarCount], ...] for 气球冰狗 and 火球拆阵. Older census files list the
+// sub-styles by name; merging puts them under their parent.
 export function censusResult(state) {
   if (!state) return null;
   const players = Object.values(state.players).map(player => player.state === "done"
-    ? [player.trophies, (player.strategies ?? []).map(s => [s.strategy, s.scoredCount, s.threeStarCount])]
+    ? [player.trophies, compactStrategies(player.strategies)]
     : [player.trophies]);
   return { ...censusSummary(state), players };
 }
@@ -65,10 +67,38 @@ function fatal(error) {
   return error?.status === 401 || error?.status === 403 || error?.status === 429;
 }
 
-export function createLegendCensus({ makeSource, load, save, publish, now = Date.now, workers = workerCount } = {}) {
+function hasSurveys(state) {
+  return !!state && Object.values(state.players).some(player => player.state === "done");
+}
+
+// archive keeps the census a new one replaces ({ load, save, clear }). Its charts stay on show, and its file stays,
+// until the new census completes; a stopped or interrupted new census leaves it in place.
+export function createLegendCensus({ makeSource, load, save, publish, archive: storage, now = Date.now, workers = workerCount } = {}) {
   let state = null;
   try { state = validCensus(load?.()); } catch { state = null; }
   if (state?.status === "running") Object.assign(state, { status: "stopped", stopReason: "interrupted" });
+  let archive = null;
+  try { archive = validCensus(storage?.load?.()); } catch { archive = null; }
+  if (archive && state?.status === "done") clearArchive();
+
+  function clearArchive() {
+    archive = null;
+    try { storage?.clear?.(); } catch { /* a leftover file is replaced or cleared by the next run */ }
+  }
+
+  function keepAsArchive(previous) {
+    // A complete census replaces an older archive; an unfinished one is kept only when nothing older is.
+    if (!hasSurveys(previous) || (archive && previous.status !== "done")) return;
+    archive = previous;
+    try { storage?.save?.(previous); } catch { /* still shown from memory for this session */ }
+  }
+
+  function summary() {
+    const current = censusSummary(state);
+    if (!current || !archive) return current;
+    const { day, startedAt, finishedAt, surveyed } = censusSummary(archive);
+    return { ...current, previous: { day, startedAt, finishedAt, surveyed } };
+  }
   let run = null;
   let lastSave = 0;
   let lastPublish = 0;
@@ -90,7 +120,7 @@ export function createLegendCensus({ makeSource, load, save, publish, now = Date
       clearTimeout(publishTimer);
       publishTimer = null;
       lastPublish = time;
-      publish(censusSummary(state));
+      publish(summary());
     } else if (!publishTimer) {
       publishTimer = setTimeout(() => announce(true), publishInterval);
     }
@@ -227,12 +257,14 @@ export function createLegendCensus({ makeSource, load, save, publish, now = Date
   }
 
   function start(token, { target = defaultCensusTarget, fresh = false } = {}) {
-    if (run) return censusSummary(state);
+    if (run) return summary();
     const time = now();
     const day = legendDayNumber(time);
     const goal = Number.isSafeInteger(target) && target > 0 ? Math.min(target, 50_000) : defaultCensusTarget;
-    if (fresh || !state || state.day !== day) state = newCensus(day, time, goal);
-    else state.target = goal;
+    if (fresh || !state || state.day !== day) {
+      keepAsArchive(state);
+      state = newCensus(day, time, goal);
+    } else state.target = goal;
     Object.assign(state, { status: "running", stopReason: null, error: null, finishedAt: null });
     const current = { stopping: false };
     run = current;
@@ -243,23 +275,25 @@ export function createLegendCensus({ makeSource, load, save, publish, now = Date
       Object.assign(state, { status: complete ? "done" : "stopped", finishedAt: new Date(now()).toISOString() });
       if (!complete && !state.stopReason) state.stopReason = state.error ? "error" : "user";
       run = null;
+      if (complete) clearArchive();
       persist(true);
       announce(true);
     });
     announce(true);
-    return censusSummary(state);
+    return summary();
   }
 
   function stop() {
     if (run) run.stopping = true;
-    return censusSummary(state);
+    return summary();
   }
 
   return {
     start,
     stop,
-    summary: () => censusSummary(state),
-    result: () => censusResult(state),
+    summary,
+    // Until a new census completes, the charts keep showing the one it replaces.
+    result: () => archive ? { ...censusResult(archive), previous: true } : censusResult(state),
     running: () => !!run,
     whenIdle: () => run?.done ?? Promise.resolve(),
     flush: () => persist(true),

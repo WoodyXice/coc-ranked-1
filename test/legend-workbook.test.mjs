@@ -28,7 +28,7 @@ function snapshot(size) {
       strategy: "龙流", strategyCount: 9, attackCount: 13, threeStarRate: 8 / 13,
       averageDailyAttack: 234.5, attackDays: 2, averageDailyNet: -15.5, completedDays: 2,
       strategies: [{ strategy: "龙流", count: 9, scoredCount: 9, threeStarCount: 8 },
-        { strategy: "蓝胖", count: 5, scoredCount: 4, threeStarCount: 0 },
+        { strategy: "超级大雪怪", count: 5, scoredCount: 4, threeStarCount: 0 },
         { strategy: "未出星数", count: 1, scoredCount: 0, threeStarCount: 0 }],
     },
   })).reverse();
@@ -132,4 +132,35 @@ test("writing invalid data or a failed replacement leaves the previous file inta
   await mkdir(occupied);
   await assert.rejects(writeLegendWorkbook(occupied, original));
   assert.deepEqual((await readdir(dir)).sort(), ["board.xlsx", "occupied.xlsx"]);
+});
+
+test("legend workbook stores 气球冰狗 and 火球拆阵 sub-styles as rows and reads them back merged, old files included", async t => {
+  const dir = await directory(t);
+  const file = join(dir, "global.xlsx");
+  const base = snapshot(2);
+  const metrics = {
+    strategy: "气球冰狗", strategyCount: 5, attackCount: 6, threeStarRate: 0.5,
+    averageDailyAttack: null, attackDays: 0, averageDailyNet: null, completedDays: 0,
+    strategies: [
+      { strategy: "气球冰狗", count: 5, scoredCount: 4, threeStarCount: 2, variants: [
+        { strategy: "火球狗球", count: 3, scoredCount: 3, threeStarCount: 2 },
+        { strategy: "气球冰狗", count: 2, scoredCount: 1, threeStarCount: 0 }] },
+      { strategy: "龙流", count: 1, scoredCount: 1, threeStarCount: 1 },
+    ],
+  };
+  const expected = { ...base, entries: [{ ...base.entries[0], metrics }] };
+  await writeLegendWorkbook(file, expected);
+  assert.deepEqual(await readLegendWorkbook(file, 2), expected);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(file);
+  const styles = book.getWorksheet("流派明细");
+  assert.deepEqual([2, 3, 4].map(row => styles.getCell(`B${row}`).value), ["火球狗球", "气球冰狗", "龙流"]);
+
+  // A file written before the merge lists the sub-style as its own style and as the common one.
+  const old = { ...base, entries: [{ ...base.entries[0], metrics: { ...metrics, strategy: "火球狗球", strategyCount: 3,
+    strategies: [{ strategy: "火球狗球", count: 3, scoredCount: 3, threeStarCount: 2 },
+      { strategy: "气球冰狗", count: 2, scoredCount: 1, threeStarCount: 0 },
+      { strategy: "龙流", count: 1, scoredCount: 1, threeStarCount: 1 }] } }] };
+  await writeLegendWorkbook(file, old);
+  assert.deepEqual(await readLegendWorkbook(file, 2), expected);
 });

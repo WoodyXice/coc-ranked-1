@@ -7,7 +7,7 @@ import { styleColors } from "../src/strategy-search.mjs";
 
 test("recognized armies define a primary even if only a secondary style has scored attacks", () => {
   const now = new Date("2026-11-28T12:00:00Z");
-  const attacks = [["龙流", null], ["龙流", null], ["天女蓝胖", 3]].map(([strategy, stars], index) => ({
+  const attacks = [["龙流", null], ["龙流", null], ["超级大雪怪", 3]].map(([strategy, stars], index) => ({
     battleType: "LEGEND", timestamp: new Date(now.getTime() - index * 60_000).toISOString(), strategy, stars,
   }));
   const rows = [{ rank: 1, playerTag: "#MIXED" }, { rank: 2, playerTag: "#UNSCORED" }];
@@ -17,7 +17,7 @@ test("recognized armies define a primary even if only a secondary style has scor
   ]);
   const leaderboard = legendStrategyLeaderboard(rows, metrics);
   const board = prepareBoard(rows, metrics, leaderboard, "style");
-  assert.deepEqual(board.styles, ["天女蓝胖", "龙流"]);
+  assert.deepEqual(board.styles, ["超级大雪怪", "龙流"]);
   assert.equal(board.groups.find(group => group.key === "龙流").pointColor, styleColors("龙流").pointColor);
   for (const player of board.players) {
     assert.equal(player.cluster, "龙流");
@@ -25,9 +25,9 @@ test("recognized armies define a primary even if only a secondary style has scor
     assert.ok(matchesNetworkFilters(player, { styles: ["龙流"] }));
     assert.equal(matchesNetworkFilters(player, { styles: ["龙流"], rate: "perfect", perStyle: true }), false);
   }
-  assert.ok(matchesNetworkFilters(board.players[0], { styles: ["龙流", "天女蓝胖"] }));
+  assert.ok(matchesNetworkFilters(board.players[0], { styles: ["龙流", "超级大雪怪"] }));
   assert.equal(metrics.get("#UNSCORED").threeStarRate, null);
-  assert.deepEqual(legendStrategyLeaderboard(rows, metrics).map(group => [group.strategy, group.scoredCount]), [["天女蓝胖", 1]]);
+  assert.deepEqual(legendStrategyLeaderboard(rows, metrics).map(group => [group.strategy, group.scoredCount]), [["超级大雪怪", 1]]);
   const byRate = prepareBoard(rows, metrics, leaderboard, "rate");
   assert.deepEqual(byRate.styles, board.styles);
   assert.deepEqual(byRate.players.map(player => player.cluster), ["r90", null]);
@@ -51,17 +51,17 @@ test("unclassified, empty and pending reports remain neutral and match no style"
 
 test("overlap uses all recognized armies, counts unscored hits and preserves the leaderboard denominator", () => {
   const now = new Date("2026-11-28T12:00:00Z");
-  const attacks = [["龙流", 3], ["龙流", null], ["龙流", 2], ["天女蓝胖", null], ["雷龙流", 0]]
+  const attacks = [["龙流", 3], ["龙流", null], ["龙流", 2], ["超级大雪怪", null], ["雷龙流", 0]]
     .map(([strategy, stars], i) => ({ battleType: "LEGEND", timestamp: new Date(now - i * 60_000).toISOString(), strategy, stars }));
   const rows = [{ rank: 1, playerTag: "#MIXED" }];
   const metrics = new Map([["#MIXED", legendPlayerMetrics({ attacks }, now)]]);
   const leaderboard = legendStrategyLeaderboard(rows, metrics);
-  const board = prepareBoard(rows, metrics, leaderboard, "overlap", ["龙流", "天女蓝胖"]);
-  assert.deepEqual(board.pair, ["龙流", "天女蓝胖"]);
+  const board = prepareBoard(rows, metrics, leaderboard, "overlap", ["龙流", "超级大雪怪"]);
+  assert.deepEqual(board.pair, ["龙流", "超级大雪怪"]);
   assert.equal(board.players[0].cluster, "both");
   const uses = new Map(board.players[0].uses.map(use => [use.strategy, [use.count, use.scoredCount, use.threeStarCount]]));
   assert.deepEqual(uses.get("龙流"), [3, 2, 1]);
-  assert.deepEqual(uses.get("天女蓝胖"), [1, 0, 0]);
+  assert.deepEqual(uses.get("超级大雪怪"), [1, 0, 0]);
   assert.deepEqual(uses.get("雷龙流"), [1, 1, 0]);
   assert.deepEqual(leaderboard.map(s => [s.strategy, s.threeStarRate]), [["龙流", .5], ["雷龙流", 0]]);
 });

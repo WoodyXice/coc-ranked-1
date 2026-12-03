@@ -91,7 +91,8 @@ export default function LegendCensus({ hasDeveloperToken, accountLoading, onOpen
         onFocus={event => event.target.select()} onChange={event => setTarget(event.target.value)} /> 人</label>
       {running ? <button type="button" onClick={stop}>停止</button> : <>
         <button type="button" disabled={!enabled} onClick={() => start(false)}>{resumable ? "继续收集" : "开始收集"}</button>
-        {resumable && <button type="button" disabled={!enabled} onClick={() => start(true)}>重新收集</button>}
+        {summary && <button type="button" disabled={!enabled} onClick={() => start(true)}
+          title="从头建立新的普查。新普查完整收完前，旧数据和图表保留">重新普查</button>}
       </>}
     </div></header>
 
@@ -99,6 +100,8 @@ export default function LegendCensus({ hasDeveloperToken, accountLoading, onOpen
       {onOpenVillages && <button type="button" onClick={onOpenVillages}>管理村庄与令牌</button>}</div>}
     {error && <p className="overview-status" role="alert">{error}</p>}
     <p className="overview-status" role="status">{statusText(summary, today, remaining)}</p>
+    {summary?.previous && <p className="overview-status">新普查完整收完前，保留上一份普查（开始于 <time dateTime={summary.previous.startedAt}>
+      {formatTime(summary.previous.startedAt)}</time>，{count.format(summary.previous.surveyed)} 人有战报），图表仍显示它；收完后自动替换。</p>}
 
     {summary && <dl className="census-progress">
       <div><dt>国家和地区榜</dt><dd>{regions.total === null ? "—" : `${count.format(regions.done)} / ${count.format(regions.total)}`}
@@ -112,7 +115,7 @@ export default function LegendCensus({ hasDeveloperToken, accountLoading, onOpen
         {summary.updatedAt && <small>保存于 {formatTime(summary.updatedAt)}</small>}</dd></div>
     </dl>}
 
-    <TrophyBandPanel players={result?.players} label="普查的杯数段流派分布" description={<>{result?.players.length
+    <TrophyBandPanel players={result?.players} label="普查的杯数段流派分布" description={<>{result?.previous && "上一份普查 · "}{result?.players.length
       ? `图表含 ${count.format(chartPlayers)} 名传奇 I，其中 ${count.format(chartReported)} 人有战报 · 只计有星数的进攻，「其他」为未归入任何流派的进攻`
       : "收集完成后在这里生成图表。"}{running && " · 收集中图表不变，点「刷新图表」查看当前进度"}</>}
       tools={<button type="button" disabled={!summary} onClick={loadResult}>刷新图表</button>} />

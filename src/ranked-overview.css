@@ -245,6 +245,10 @@
 .band-table td { color: var(--overview-muted); font-variant-numeric: tabular-nums; }
 .band-table td strong { color: var(--overview-ink); }
 .band-note { display: block; margin-top: 2px; color: var(--overview-muted); font-size: 12px; font-weight: 400; }
+.band-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px 28px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--overview-line); }
+.band-variants h5 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--overview-ink); font-size: 14px; }
+.band-variants h5 small { color: var(--overview-muted); font-size: 12px; font-weight: 400; }
+.band-variants .color-key { display: inline-block; }
 @media (max-width: 760px) { .band-detail-body { grid-template-columns: minmax(0, 1fr); justify-items: center; } }
 .overview-footnote { margin: 20px 0; }
 @container (max-width: 620px) {

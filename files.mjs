@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import {
-  DEFENSE_TOP_N, defenseAverageStars, defenseRanks, myAttacksByOpponent,
+  DEFENSE_TOP_N, defenseAverageStars, defenseRanks, myAttacksByOpponent, strategyLabel,
 } from "./insights.mjs";
 
 const highlight = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFE699" } };
@@ -155,7 +155,7 @@ export async function workbookBytes(report, input) {
       widths.push(18);
       table(sheet, headings, widths, (input.battleViews[direction] ?? []).map((entry) => [
         entry.timestamp, entry.opponentName, entry.opponentTag, entry.stars,
-        entry.destruction, entry.strategy, entry.armyShareCode, entry.trophyDelta ?? entry.trophies,
+        entry.destruction, entry.strategy && strategyLabel(entry.strategy), entry.armyShareCode, entry.trophyDelta ?? entry.trophies,
         ...(showRank ? [ranks.get(entry.opponentTag) ?? null] : []),
         ...(isDefense ? [typeof entry.note === "string" ? entry.note : ""] : []),
         entry.durationSeconds,

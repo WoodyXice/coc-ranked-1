@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import ArmyLineup, { ArmyAttribution, hasLineup } from "./ArmyLineup.jsx";
 import { CompactSort, compareRows, SortHeader, StandingSummary, Trophy } from "./Standings.jsx";
 import { formatDuration, formatTime } from "./battle-time.mjs";
-import { DEFENSE_TOP_N, defenseRanks } from "../insights.mjs";
+import { DEFENSE_TOP_N, defenseRanks, strategyLabel } from "../insights.mjs";
 
 const formatNumber = new Intl.NumberFormat("zh-CN");
 
@@ -69,7 +69,7 @@ export default function BattleLog({ kind, battleViews, isSample, accountName, pe
       stars: Number.isInteger(row.stars) && row.stars >= 0 && row.stars <= 3 ? row.stars : null,
       destruction: row.destruction,
       trophy: battleTrophy(row, lost),
-      lineup: row.strategy || (showArmy ? "已获取阵容" : ""),
+      lineup: (row.strategy && strategyLabel(row.strategy)) || (showArmy ? "已获取阵容" : ""),
     };
   });
   battleRows.sort((a, b) => compareRows(a, b, sort.key, sort.ascending) || compareRows(a, b, "time", false));
@@ -156,9 +156,9 @@ export default function BattleLog({ kind, battleViews, isSample, accountName, pe
                             <span className="battle-army-strategy" title={lineup}>{lineup}</span>
                             <span className="gear-badge">{badge}</span>
                           </div> : <span className="battle-army-strategy" title={lineup}>{lineup}</span>}
-                          <ArmyLineup army={row.army} label={[row.strategy, lineupLabel].filter(Boolean).join(" · ")} />
+                          <ArmyLineup army={row.army} label={[row.strategy && strategyLabel(row.strategy), lineupLabel].filter(Boolean).join(" · ")} />
                         </div>
-                      ) : <span className="missing-lineup">{row.strategy || (row.armyShareCode ? "阵容待解析" : "暂无阵容")}</span>}</td>
+                      ) : <span className="missing-lineup">{(row.strategy && strategyLabel(row.strategy)) || (row.armyShareCode ? "阵容待解析" : "暂无阵容")}</span>}</td>
                     </tr>
                   );
                 })}

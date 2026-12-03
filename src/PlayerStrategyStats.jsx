@@ -72,7 +72,9 @@ export default function PlayerStrategyStats({ ranges = [] }) {
                 aria-controls={expanded === row.strategy ? comparisonId : undefined} aria-label={`${row.strategy}配兵对照`}
                 onClick={() => setExpanded(expanded === row.strategy ? null : row.strategy)}>
                 {row.strategy}<span aria-hidden="true">{expanded === row.strategy ? "▴" : "▾"}</span>
-              </button> : row.strategy || "未识别流派"}</th>
+              </button> : row.strategy || "未识别流派"}
+              {row.variants?.length > 0 && <small className="strategy-variants">
+                {row.variants.map(v => `${v.strategy} ${number.format(v.count)}`).join(" · ")}</small>}</th>
               <td>{number.format(row.count)}</td>
               <td>
                 {Number.isFinite(row.averageDestruction) ? `${row.averageDestruction.toFixed(1)}%` : "—"}

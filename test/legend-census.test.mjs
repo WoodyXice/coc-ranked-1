@@ -96,3 +96,48 @@ test("census keeps going past one missing log, stops on a rejected key and at th
   await late.whenIdle();
   assert.deepEqual([late.summary().status, late.summary().stopReason, late.summary().surveyed], ["stopped", "day", 1]);
 });
+
+test("census chart rows put sub-styles under 气球冰狗 and 火球拆阵, including older census files", () => {
+  const state = { day: 1, regions: { total: 0, done: 0, failed: 0 }, unknown: {}, players: {
+    a: { state: "done", source: "region", trophies: 5000, strategies: [
+      { strategy: "火球狗球", count: 2, scoredCount: 2, threeStarCount: 1 },
+      { strategy: "气球冰狗", count: 1, scoredCount: 1, threeStarCount: 0 },
+      { strategy: "其他", scoredCount: 1, threeStarCount: 0 }] },
+    b: { state: "queued", source: "opponent", trophies: 4900 },
+  } };
+  assert.deepEqual(censusResult(state).players, [
+    [5000, [["气球冰狗", 3, 1, [["火球狗球", 2, 1], ["气球冰狗", 1, 0]]], ["其他", 1, 0]]],
+    [4900],
+  ]);
+});
+
+test("a fresh census keeps the previous one on show and on disk until the new one completes", async () => {
+  let stored, kept = null;
+  const archive = { load: () => kept, save: value => { kept = structuredClone(value); }, clear: () => { kept = null; } };
+  const boards = { 1: [row("#A", 5100), row("#B", 5200)] };
+  const first = createLegendCensus({ makeSource: world({ boards }), save: value => { stored = structuredClone(value); }, archive, now: () => noon, workers: 1 });
+  first.start("token", { target: 2 });
+  await first.whenIdle();
+  const startedAt = first.summary().startedAt;
+
+  // The rerun is stopped by a rejected key: the old census stays, also after a restart.
+  const failing = createLegendCensus({ makeSource: () => ({ ...world({ boards })(), countries: async () => { throw Object.assign(new Error("key"), { status: 403 }); } }),
+    load: () => stored, save: value => { stored = structuredClone(value); }, archive, now: () => noon + 1000, workers: 1 });
+  failing.start("token", { target: 2, fresh: true });
+  await failing.whenIdle();
+  assert.equal(failing.summary().status, "stopped");
+  assert.equal(failing.summary().previous.startedAt, startedAt);
+  assert.equal(kept.startedAt, startedAt);
+  assert.deepEqual([failing.result().previous, failing.result().surveyed], [true, 2]);
+
+  const resumed = createLegendCensus({ makeSource: world({ boards }), load: () => stored, save: value => { stored = structuredClone(value); },
+    archive, now: () => noon + 2000, workers: 1 });
+  assert.equal(resumed.result().startedAt, startedAt);
+  resumed.start("token", { target: 2 });
+  await resumed.whenIdle();
+  assert.equal(resumed.summary().status, "done");
+  assert.equal(kept, null);
+  assert.equal(resumed.summary().previous, undefined);
+  assert.notEqual(resumed.result().startedAt, startedAt);
+  assert.equal(resumed.result().previous, undefined);
+});

@@ -11,7 +11,7 @@ const formatShare = new Intl.NumberFormat("zh-CN", {
 
 function detailText(row) {
   if (row.name === "蓝胖") {
-    return row.details.map(({ name, count }) => name.replace(/蓝胖$/, "") + " " + count).join(" ・ ");
+    return row.details.map(({ name, count }) => (name.replace(/蓝胖$/, "") || name) + " " + count).join(" ・ ");
   }
   if (row.name === "其他") {
     const listed = row.details.filter(({ name }) => name !== "其他");

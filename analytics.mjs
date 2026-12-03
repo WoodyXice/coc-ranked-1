@@ -1,4 +1,5 @@
 import { decodeArmyShareCode, lookupArmyTroop } from './collector.mjs';
+import { strategyFamily, strategyVariants } from './insights.mjs';
 
 const CATEGORIES = [
   { name: '蓝胖', color: '#3987e5' },
@@ -10,7 +11,6 @@ const CATEGORIES = [
   { name: '其他', color: '#6f7177' },
 ];
 
-const BOWLER_VARIANTS = ['其他蓝胖', '天女蓝胖', '隐龙蓝胖'];
 const OTHER_VARIANTS = ['其他', '气球流'];
 
 function lookupKey(value) {
@@ -29,10 +29,12 @@ const STRATEGIES = makeAliases([
   ['巨矛投手', '投矛手', '投手', 'thrower', 'throwers', 'longshot'],
   ['龙流', 'dragons', 'dragon', 'dragon attacks', '龙', '龙流派'],
   ['超级大雪怪', '超级雪怪', '超雪', 'super yeti', 'super yetis'],
-  ['火球拆阵', '火球', 'fireball', 'fireball entry'],
-  ['气球冰狗', '冰狗球', 'ice hound balloons', 'ice hound lalo', 'ice lalo'],
+  ['火球拆阵', '火球', 'fireball', 'fireball entry', '四王拆阵', 'four heroes fireball'],
+  ['气球冰狗', '冰狗球', '纯正气球冰狗', 'ice hound balloons', 'ice hound lalo', 'ice lalo'],
   ['其他', 'other', 'others', 'unknown', '未分类'],
-  ['四王拆阵', 'four heroes fireball'],
+  ['火球狗球', 'fireball lalo', 'fireball ice lalo'],
+  ['反击狗球', 'revenge lalo', 'revenge ice lalo'],
+  ['其他气球冰狗', 'other ice lalo'],
   ['气球流', '纯气球', 'mass balloons', 'mass balloon', 'balloon squads'],
 ]);
 
@@ -62,7 +64,7 @@ const UNITS = makeAliases([
   ['Rocket Balloon', '火箭气球兵', '超级气球', 'rocket balloons'],
   ['Super Minion', '超级亡灵', 'super minions'],
   ['Earthquake Spell', '地震法术', '地震', 'earthquake'],
-  ['Recall Spell', '召回法术', '召回', 'recall'],
+  ['Recall Spell', '回溯法术', '召回法术', '回溯', '召回', 'recall'],
   ['Frozen Arrow', '冰封箭矢'],
   ['Healer Puppet', '天使木偶'],
   ['Root Rider', '根蔓', '根骑', 'root riders'],
@@ -77,6 +79,10 @@ const UNITS = makeAliases([
   ['Healer Squad', '天使小队', '天使小隊'],
   ['P.E.K.K.A Titan Squad', 'PEKKA Titan Squad', '皮卡泰坦小队', '皮卡泰坦小隊'],
   ['Dragon Squad', 'Dragons Squad', '飞龙小队', '飛龍小隊'],
+  ['Minion Prince', '亡灵王子'],
+  ['Portal Pendant', '传送吊坠'],
+  ['Revenge Deck', '反击卡组'],
+  ['Ice Block Spell', '冰障法术', '冰杖法术', '冰障', '冰杖'],
 ]);
 
 // Supercell's November 2026 Clash of Titans release notes define these compositions.
@@ -128,8 +134,7 @@ function getStrategy(name) {
 }
 
 function getCategory(name) {
-  if (BOWLER_VARIANTS.includes(name)) return '蓝胖';
-  if (name === '四王拆阵') return '火球拆阵';
+  if (strategyFamily(name)) return strategyFamily(name);
   return CATEGORIES.some(category => category.name === name) ? name : '其他';
 }
 
@@ -260,6 +265,8 @@ function classify(army) {
     }
   }
   const troop = name => counts.get(name) ?? 0;
+  const spell = name => army.spells.find(unit => unit.name === name)?.count ?? 0;
+  const carries = (hero, gear) => !!loadoutFor(army, hero)?.some(unit => unit.name === gear);
   const invisibility = army.spells.find(unit => unit.name === 'Invisibility Spell')?.count ?? 0;
   const dragons = troop('Dragon') + troop('Electro Dragon') + troop('Super Dragon') + troop('Dragon Rider') + troop('Inferno Dragon');
 
@@ -275,27 +282,31 @@ function classify(army) {
     return '其他蓝胖';
   }
   if (troop('Super Yeti') >= 3) return '超级大雪怪';
-  if (troop('Thrower') >= 5) return '巨矛投手';
+  if (troop('Thrower') >= 7) return '巨矛投手';
   // Squads are counted as trained squads, not as the balloons inside them.
   const balloonSquads = army.troops.find(unit => unit.name === 'Balloon Squad')?.count ?? 0;
   const iceHounds = troop('Ice Hound') + (army.castleTroops?.find(unit => unit.name === 'Ice Hound')?.count ?? 0);
-  if (iceHounds >= 2 && balloonSquads >= 10) return '气球冰狗';
+  if (iceHounds >= 2 && balloonSquads >= 10) {
+    const fireball = carries('Grand Warden', 'Fireball');
+    const portal = carries('Minion Prince', 'Portal Pendant');
+    if (fireball && (portal || spell('Recall Spell') >= 1)) return '火球狗球';
+    if (carries('Dragon Duke', 'Revenge Deck') && !fireball && !portal && spell('Ice Block Spell') >= 2) return '反击狗球';
+    // The queen's Giant Arrow marks the standard 气球冰狗; the rest is 其他气球冰狗.
+    return carries('Archer Queen', 'Giant Arrow') ? '气球冰狗' : '其他气球冰狗';
+  }
   if (balloonSquads >= 15) return '气球流';
   if (dragons >= 5) return '龙流';
 
   // Share codes mark an air-mode Grand Warden with m1; no mode is the ground form.
   const warden = army.heroes.find(hero => hero.name === 'Grand Warden');
   if (warden && warden.mode !== 1 && loadoutFor(army, 'Grand Warden')?.some(unit => unit.name === 'Fireball')) {
-    const spell = name => army.spells.find(unit => unit.name === name)?.count ?? 0;
     const support = troop('Rocket Balloon') > 5 || troop('Super Minion') > 3 || spell('Recall Spell') >= 1;
-    const carries = (hero, gear) => loadoutFor(army, hero)?.some(unit => unit.name === gear);
-    if ((spell('Earthquake Spell') >= 5 || support)
-      && carries('Archer Queen', 'Giant Arrow') && carries('Dragon Duke', 'Rocket Backpack')) return '四王拆阵';
     if (spell('Earthquake Spell') > 2 || support) return '火球拆阵';
   }
 
   // P.E.K.K.A-Titan and Ruin Witch armies are counted as 其他 for now.
-  if (troop('P.E.K.K.A') >= 2 && troop('Electro Titan') >= 2) return '其他';
+  const pekkaTitanSquads = army.troops.find(unit => unit.name === 'P.E.K.K.A Titan Squad')?.count ?? 0;
+  if (pekkaTitanSquads >= 3) return '其他';
   if (troop('Ruin Witch') >= 3) return '其他';
   return mainForceStrategy(counts, army);
 }
@@ -362,7 +373,10 @@ export const sampleData = {
     { name: '龙流', count: 99 },
     { name: '超级大雪怪', count: 94 },
     { name: '火球拆阵', count: 50 },
-    { name: '气球冰狗', count: 30 },
+    { name: '火球狗球', count: 14 },
+    { name: '反击狗球', count: 9 },
+    { name: '气球冰狗', count: 5 },
+    { name: '其他气球冰狗', count: 2 },
     { name: '其他', count: 35 },
     { name: '气球流', count: 2 },
   ],
@@ -381,7 +395,8 @@ export const importTemplates = {
 };
 
 function detailOrder(category, [name]) {
-  const order = (category === '蓝胖' ? BOWLER_VARIANTS : OTHER_VARIANTS).indexOf(name);
+  const variants = category === '其他' ? OTHER_VARIANTS : strategyVariants(category);
+  const order = variants.indexOf(name);
   return order === -1 ? Infinity : order;
 }
 
@@ -458,7 +473,10 @@ export function getReport(input) {
   const rows = CATEGORIES.map(({ name, color }) => {
     const entries = [...grouped.get(name)].sort((a, b) => detailOrder(name, a) - detailOrder(name, b) || b[1] - a[1]);
     const count = entries.reduce((sum, [, value]) => sum + value, 0);
-    const details = entries.filter(([value]) => value !== name).map(([name, count]) => ({ name, count }));
+    // A family's own name is its remainder; label it 「其他…」 once a sub-style sits beside it.
+    const details = entries.length > 1 && strategyFamily(name) === name
+      ? entries.map(([value, count]) => ({ name: value, count }))
+      : entries.filter(([value]) => value !== name).map(([name, count]) => ({ name, count }));
     const stats = performance.get(name);
     return {
       name, count, color, share: total ? count / total : 0, details,
@@ -474,8 +492,12 @@ export function getReport(input) {
   const breakdown = entries => [...entries].map(([name, count]) => `${name} ${countFormatter.format(count)}`);
   const other = grouped.get('其他');
   if (other.size > 1 || (other.size === 1 && !other.has('其他'))) notes.push(`「其他」= ${breakdown(other).join(' + ')}。`);
-  const bowlers = grouped.get('蓝胖');
-  if (bowlers.size > 1 || (bowlers.size === 1 && !bowlers.has('蓝胖'))) notes.push(`蓝胖细分：${breakdown(bowlers).join('、')}。`);
+  for (const family of ['蓝胖', '气球冰狗']) {
+    const variants = grouped.get(family);
+    if (variants.size > 1 || (variants.size === 1 && !variants.has(family))) {
+      notes.push(`${family}细分：${breakdown(variants).join('、')}。`);
+    }
+  }
   if (heuristic) notes.push(`${countFormatter.format(heuristic)} 场按阵容特征归类，实际打法可能不同。`);
   if (skipped) notes.push(`${countFormatter.format(skipped)} 场因没有可识别的阵容或超出统计范围而排除。`);
   if (duplicates) notes.push(`已去重 ${countFormatter.format(duplicates)} 场。`);

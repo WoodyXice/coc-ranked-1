@@ -4,6 +4,70 @@ export const DEFENSE_TOP_N = 10;
 
 const HERO_ORDER = [0, 1, 2, 4, 6, 7];
 
+// Sub-styles counted under a parent style everywhere, the split kept as variants. A bare parent name comes from
+// imports or older data and lists last.
+const STRATEGY_VARIANTS = new Map([
+  ["蓝胖", ["天女蓝胖", "隐龙蓝胖", "其他蓝胖", "蓝胖"]],
+  ["气球冰狗", ["火球狗球", "反击狗球", "气球冰狗", "其他气球冰狗"]],
+]);
+const STRATEGY_FAMILIES = new Map([...STRATEGY_VARIANTS].flatMap(([family, names]) => names.map(name => [name, family])));
+// Retired names that older caches may still hold; they count as the named style with no split.
+const RETIRED_NAMES = new Map([["四王拆阵", "火球拆阵"]]);
+
+// The parent style a sub-style is counted under (蓝胖, 气球冰狗), the current name of a retired one, or null.
+export function strategyFamily(name) {
+  return STRATEGY_FAMILIES.get(name) ?? RETIRED_NAMES.get(name) ?? null;
+}
+
+export function strategyVariants(family) {
+  return STRATEGY_VARIANTS.get(family) ?? [];
+}
+
+function variantOrder(family, name) {
+  const order = strategyVariants(family).indexOf(name);
+  return order === -1 ? Infinity : order;
+}
+
+// One battle's label: a sub-style shows its parent first, e.g. 「气球冰狗 · 火球狗球」; a remainder shows the parent only.
+export function strategyLabel(name) {
+  const family = strategyFamily(name);
+  return family && family !== name && name !== "其他" + family && STRATEGY_FAMILIES.has(name) ? `${family} · ${name}` : family ?? name;
+}
+
+function addCounts(target, source) {
+  target.count = (target.count ?? 0) + (source.count ?? 0);
+  target.scoredCount += source.scoredCount ?? 0;
+  target.threeStarCount += source.threeStarCount ?? 0;
+}
+
+// Per-style entries ({ strategy, count, scoredCount, threeStarCount, sampleArmy?, variants? }) with the sub-styles
+// counted under their parent. Entries already merged keep their variants, so this is safe to apply twice.
+export function mergeStrategyFamilies(entries = []) {
+  const merged = new Map();
+  for (const entry of entries) {
+    const family = strategyFamily(entry.strategy);
+    if (!STRATEGY_VARIANTS.has(family)) {
+      const name = family ?? entry.strategy;
+      if (merged.has(name)) addCounts(merged.get(name), entry);
+      else merged.set(name, { ...entry, strategy: name });
+      continue;
+    }
+    let group = merged.get(family);
+    if (!group) merged.set(family, group = { strategy: family, count: 0, scoredCount: 0, threeStarCount: 0, variants: new Map() });
+    addCounts(group, entry);
+    if (entry.sampleArmy && !group.sampleArmy) group.sampleArmy = entry.sampleArmy;
+    for (const variant of entry.variants ?? [{ ...entry, sampleArmy: undefined }]) {
+      const item = group.variants.get(variant.strategy) ?? { strategy: variant.strategy, count: 0, scoredCount: 0, threeStarCount: 0 };
+      addCounts(item, variant);
+      group.variants.set(variant.strategy, item);
+    }
+  }
+  return [...merged.values()].map(entry => entry.variants instanceof Map ? {
+    ...entry,
+    variants: [...entry.variants.values()].sort((a, b) => variantOrder(entry.strategy, a.strategy) - variantOrder(entry.strategy, b.strategy)),
+  } : entry);
+}
+
 function finite(value) {
   return Number.isFinite(value) ? value : null;
 }
@@ -65,14 +129,25 @@ export function playerStrategyStats(attacks = []) {
   for (const attack of attacks) {
     if (!attack || typeof attack !== "object" || Array.isArray(attack)) continue;
     const label = typeof attack.strategy === "string" ? attack.strategy.trim() : "";
-    const strategy = label && !/^(?:未分类|未识别(?:流派)?|未知|unknown|unclassified)$/i.test(label) ? label : null;
+    const name = label && !/^(?:未分类|未识别(?:流派)?|未知|unknown|unclassified)$/i.test(label) ? label : null;
+    // Bowler and ice-lalo sub-styles count under 蓝胖 and 气球冰狗; the split stays in variants.
+    const strategy = strategyFamily(name) ?? name;
     const stats = groups.get(strategy) ?? {
       strategy, count: 0, scoredCount: 0, threeStarCount: 0, destructionCount: 0, destructionTotal: 0,
+      ...(STRATEGY_VARIANTS.has(strategy) && { variants: new Map() }),
     };
+    const scored = Number.isInteger(attack.stars) && attack.stars >= 0 && attack.stars <= 3;
     stats.count += 1;
-    if (Number.isInteger(attack.stars) && attack.stars >= 0 && attack.stars <= 3) {
+    if (scored) {
       stats.scoredCount += 1;
       stats.threeStarCount += Number(attack.stars === 3);
+    }
+    if (stats.variants) {
+      const variant = stats.variants.get(name) ?? { strategy: name, count: 0, scoredCount: 0, threeStarCount: 0 };
+      variant.count += 1;
+      variant.scoredCount += Number(scored);
+      variant.threeStarCount += Number(scored && attack.stars === 3);
+      stats.variants.set(name, variant);
     }
     if (Number.isFinite(attack.destruction) && attack.destruction >= 0 && attack.destruction <= 100) {
       stats.destructionCount += 1;
@@ -80,8 +155,10 @@ export function playerStrategyStats(attacks = []) {
     }
     groups.set(strategy, stats);
   }
-  return [...groups.values()].map(({ destructionTotal, ...stats }) => ({
+  return [...groups.values()].map(({ destructionTotal, variants, ...stats }) => ({
     ...stats,
+    ...(variants && { variants: [...variants.values()]
+      .sort((a, b) => variantOrder(stats.strategy, a.strategy) - variantOrder(stats.strategy, b.strategy)) }),
     threeStarRate: stats.scoredCount ? stats.threeStarCount / stats.scoredCount : null,
     averageDestruction: stats.destructionCount ? destructionTotal / stats.destructionCount : null,
   })).sort((a, b) => b.count - a.count
@@ -90,7 +167,8 @@ export function playerStrategyStats(attacks = []) {
 }
 
 export function playerStrategySamples(attacks, strategy) {
-  const battles = (attacks ?? []).filter(battle => typeof battle?.strategy === "string" && battle.strategy.trim() === strategy
+  const family = name => strategyFamily(name) ?? name;
+  const battles = (attacks ?? []).filter(battle => typeof battle?.strategy === "string" && family(battle.strategy.trim()) === strategy
     && Number.isInteger(battle.stars) && battle.stars >= 0 && battle.stars <= 3);
   const time = battle => Date.parse(battle.battleTimestamp || battle.timestamp) || 0;
   const destruction = battle => Number.isFinite(battle.destruction) && battle.destruction >= 0 && battle.destruction <= 100
@@ -199,7 +277,8 @@ export function legendPlayerMetrics(history, now = new Date()) {
   const latestLineups = new Map();
   for (const hit of recentAttacks) {
     if (!hit.army?.troops?.length || !Number.isInteger(hit.stars) || hit.stars < 0 || hit.stars > 3) continue;
-    const name = typeof hit.strategy === "string" ? hit.strategy.trim() : "";
+    const label = typeof hit.strategy === "string" ? hit.strategy.trim() : "";
+    const name = strategyFamily(label) ?? label;
     const previous = latestLineups.get(name);
     if (!previous || battleInstant(hit) > battleInstant(previous)) latestLineups.set(name, hit);
   }
@@ -228,10 +307,10 @@ export function legendPlayerMetrics(history, now = new Date()) {
     ...(!common && { strategyStatus: !recentAttacks.length ? 'no-attacks'
       : recentAttacks.some(attack => attack.army?.troops?.length) ? 'unrecognized' : 'no-army' }),
     strategyCount: common?.count ?? 0,
-    strategies: named.map(({ strategy, count, scoredCount, threeStarCount }) => {
+    strategies: named.map(({ strategy, count, scoredCount, threeStarCount, variants }) => {
       const sample = latestLineups.get(strategy);
       const sampleArmy = sample && lineupSample(sample.army);
-      return { strategy, count, scoredCount, threeStarCount, ...(sampleArmy && { sampleArmy }) };
+      return { strategy, count, scoredCount, threeStarCount, ...(sampleArmy && { sampleArmy }), ...(variants && { variants }) };
     }),
     // Attacks whose army fits no named strategy; kept apart so strategy tables stay named-only.
     otherScoredCount: other?.scoredCount ?? 0,
@@ -273,7 +352,7 @@ function compareStrategyResults(a, b) {
 export function legendStrategyLeaderboard(rows, metricsByTag) {
   const groups = new Map();
   for (const { playerTag, playerName, rank } of rows) {
-    for (const { strategy, scoredCount, threeStarCount, sampleArmy } of metricsByTag.get(playerTag)?.strategies ?? []) {
+    for (const { strategy, scoredCount, threeStarCount, sampleArmy } of mergeStrategyFamilies(metricsByTag.get(playerTag)?.strategies)) {
       if (!(scoredCount > 0)) continue;
       let group = groups.get(strategy);
       if (!group) {
@@ -310,6 +389,20 @@ export function legendStrategyLeaderboard(rows, metricsByTag) {
   })).sort((a, b) => compareStrategyResults(a, b) || a.strategy.localeCompare(b.strategy, "zh-CN"));
 }
 
+// Compact per-player strategy rows for the trophy-band charts and the census file:
+// [strategy, scoredCount, threeStarCount] plus [[subStrategy, scoredCount, threeStarCount], ...] for 气球冰狗 and 火球拆阵.
+export function compactStrategies(strategies) {
+  return mergeStrategyFamilies(strategies).map(({ strategy, scoredCount, threeStarCount, variants }) => variants
+    ? [strategy, scoredCount, threeStarCount, variants.map(v => [v.strategy, v.scoredCount, v.threeStarCount])]
+    : [strategy, scoredCount, threeStarCount]);
+}
+
+export function expandStrategies(rows) {
+  return rows.map(([strategy, scoredCount, threeStarCount, variants]) => ({ strategy, scoredCount, threeStarCount,
+    ...(variants && { variants: variants.map(([name, scored, threeStar]) =>
+      ({ strategy: name, scoredCount: scored, threeStarCount: threeStar })) }) }));
+}
+
 // Named strategies plus one 其他 entry for attacks that fit no named strategy.
 export function strategiesWithOther(metrics) {
   const named = metrics?.strategies ?? [];
@@ -332,13 +425,26 @@ export function legendTrophyBandStrategies(rows, metricsByTag, { width = 100, ma
     const metrics = metricsByTag.get(playerTag);
     if (!metrics) continue;
     band.reportedCount++;
-    for (const { strategy, scoredCount, threeStarCount } of metrics.strategies ?? []) {
+    // 火球狗球 and 反击狗球 share the 气球冰狗 slice, 四王拆阵 the 火球拆阵 one; the split is kept in variants.
+    for (const { strategy, scoredCount, threeStarCount, variants } of mergeStrategyFamilies(metrics.strategies)) {
       if (!(scoredCount > 0)) continue;
       let group = band.groups.get(strategy);
-      if (!group) band.groups.set(strategy, group = { strategy, scoredCount: 0, threeStarCount: 0, playerCount: 0 });
+      if (!group) band.groups.set(strategy, group = { strategy, scoredCount: 0, threeStarCount: 0, playerCount: 0, players: new Set() });
       group.scoredCount += scoredCount;
       group.threeStarCount += threeStarCount;
-      group.playerCount++;
+      if (!group.players.has(playerTag)) {
+        group.players.add(playerTag);
+        group.playerCount++;
+      }
+      for (const used of variants ?? []) {
+        if (!(used.scoredCount > 0)) continue;
+        group.variants ??= new Map();
+        const variant = group.variants.get(used.strategy) ?? { strategy: used.strategy, scoredCount: 0, threeStarCount: 0, playerCount: 0 };
+        variant.scoredCount += used.scoredCount;
+        variant.threeStarCount += used.threeStarCount;
+        variant.playerCount++;
+        group.variants.set(used.strategy, variant);
+      }
       band.scoredTotal += scoredCount;
     }
   }
@@ -358,7 +464,13 @@ export function legendTrophyBandStrategies(rows, metricsByTag, { width = 100, ma
       merged: [...sum.merged, group.strategy],
     }), { strategy: "其他", scoredCount: other?.scoredCount ?? 0, threeStarCount: other?.threeStarCount ?? 0,
       unrecognized: other?.scoredCount ?? 0, merged: [] }));
-    return { ...band, slices: slices.map(slice => ({ ...slice, share: slice.scoredCount / band.scoredTotal })) };
+    return { ...band, slices: slices.map(({ players, variants, ...slice }) => ({
+      ...slice,
+      share: slice.scoredCount / band.scoredTotal,
+      ...(variants && { variants: [...variants.values()]
+        .sort((a, b) => variantOrder(slice.strategy, a.strategy) - variantOrder(slice.strategy, b.strategy))
+        .map(variant => ({ ...variant, share: variant.scoredCount / slice.scoredCount })) }),
+    })) };
   });
 }
 
