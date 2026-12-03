@@ -1,6 +1,6 @@
 import { isIPv4 } from "node:net";
 import { classifyBattleArmy, getReport, sampleData } from "../analytics.mjs";
-import { buildGroupedPlayerReport, createLegendBattleLogCollector, decodeArmyShareCode, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, mergePlayerHistory, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
+import { buildGroupedPlayerReport, createLegendBattleLogCollector, createLegendCensusApi, fetchLegendLocations, decodeArmyShareCode, fetchRankedReport, fetchTemporaryGroupDetails, fetchTemporaryPlayer, mergePlayerHistory, playerHistoryWithWeeklyBoards, weeklyPlayerBattleViews } from "../collector.mjs";
 import { legendPlayerMetrics } from "../insights.mjs";
 
 const hour = 3_600_000;
@@ -62,6 +62,24 @@ export function createLegendMetricsCollector(token) {
   return async (playerTag, archive) => {
     const history = await collect({ playerTag, archive });
     return legendPlayerMetrics({ ...history, attacks: withStrategies(history.attacks) });
+  };
+}
+
+// One census worker: its own request spacing, recent Legend metrics and the opponents it met.
+export function createLegendCensusSource(token, options) {
+  const api = createLegendCensusApi({ token }, options);
+  return {
+    countries: () => fetchLegendLocations({ token }, options),
+    legendRanking: api.legendRanking,
+    player: api.player,
+    async survey(playerTag) {
+      const history = await api.history(playerTag);
+      const opponents = new Set();
+      for (const row of [...history.attacks, ...history.defenses]) {
+        for (const tag of [row.playerTag, row.opponentTag]) if (tag && tag !== playerTag) opponents.add(tag);
+      }
+      return { metrics: legendPlayerMetrics({ ...history, attacks: withStrategies(history.attacks) }), opponents: [...opponents] };
+    },
   };
 }
 

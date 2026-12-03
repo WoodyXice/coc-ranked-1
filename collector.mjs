@@ -179,17 +179,20 @@ export function decodeArmyShareCode(value) {
   for (const [, section, payload] of code.toLowerCase().matchAll(/([hidus])([0-9x_mpe-]+)/g)) {
     for (const item of payload.split('-')) {
       if (section === 'h') {
-        const hero = /^(\d+)(?:m\d+)?(?:p(\d+))?(?:e(\d+)(?:_(\d+))?)?$/.exec(item);
+        const hero = /^(\d+)(?:m(\d+))?(?:p(\d+))?(?:e(\d+)(?:_(\d+))?)?$/.exec(item);
         if (!hero) continue;
         const id = Number(hero[1]);
-        const petId = hero[2] === undefined ? null : Number(hero[2]);
-        const equipment = hero.slice(3, 5).filter(Boolean).map(Number)
+        // m1 marks the Grand Warden in air mode; no mode means ground mode.
+        const mode = hero[2] === undefined ? undefined : Number(hero[2]);
+        const petId = hero[3] === undefined ? null : Number(hero[3]);
+        const equipment = hero.slice(4, 6).filter(Boolean).map(Number)
           .map((key) => namedUnit(key, equipmentNames[key] ?? `装备 #${key}`, chineseEquipment[key]));
         const pet = petId === null
           ? undefined : namedUnit(petId, petNames[petId] ?? `战宠 #${petId}`, chinesePets[petId]);
         heroes.push({
           ...namedUnit(id, heroNames[id] ?? `英雄 #${id}`, chineseHeroes[id]),
           equipment,
+          ...(mode !== undefined ? { mode } : {}),
           ...(pet ? { pet } : {}),
         });
         continue;
@@ -1497,6 +1500,44 @@ export function createLegendBattleLogCollector(
     const epoch = (now ?? new Date()).getTime();
     const recent = recentHistory(logs, { playerTag }, { battleType: 'LEGEND', start: previousLegendDayStart(epoch), end: epoch + 1 });
     return hasArchive ? mergePlayerHistory(recent, archived) : recent;
+  };
+}
+
+// Requests used by the Legend I census. Each instance keeps its own request spacing,
+// so a census runs one instance per worker.
+export function createLegendCensusApi(
+  { token } = {},
+  { fetchImpl = globalThis.fetch, requestIntervalMs = 220, now = Date.now } = {},
+) {
+  const request = apiRequest(requiredApiToken(token), fetchImpl, requestIntervalMs);
+  return {
+    async legendRanking(locationId) {
+      const data = await request(`/locations/${legendBoardLocation(locationId)}/rankings/players?limit=200`);
+      if (!Array.isArray(data.items)) throw clientError(502, '官方 API 未返回有效的传奇排行榜。');
+      return data.items.flatMap((item) => {
+        if (item?.leagueTier?.id !== legendOneTierId) return [];
+        const row = leaderboardRow(item);
+        return row ? [row] : [];
+      });
+    },
+    async player(rawTag) {
+      const player = await request(playerPath(normalizeTag(rawTag)));
+      const playerTag = normalizeTag(player.tag);
+      if (!playerTag) throw clientError(502, '官方 API 未返回有效的玩家资料。');
+      return {
+        playerTag,
+        playerName: typeof player.name === 'string' && player.name.trim() ? player.name.trim() : playerTag,
+        trophies: nonnegativeInteger(player.trophies),
+        legend: player.leagueTier?.id === legendOneTierId,
+      };
+    },
+    // Recent Legend battles from today and the previous Legend day.
+    async history(rawTag) {
+      const playerTag = normalizeTag(rawTag);
+      const logs = await requestBattleLog(request, playerTag);
+      const epoch = now();
+      return recentHistory(logs, { playerTag }, { battleType: 'LEGEND', start: previousLegendDayStart(epoch), end: epoch + 1 });
+    },
   };
 }
 

@@ -1,93 +1,13 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { StandingSummary } from "./Standings.jsx";
-import { themeColor, useTheme } from "./theme.mjs";
+import Pie from "./StrategyPie.jsx";
 
-const TAU = Math.PI * 2;
-const CHART_SIZE = 400;
 const formatNumber = new Intl.NumberFormat("zh-CN");
 const formatShare = new Intl.NumberFormat("zh-CN", {
   style: "percent",
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
-
-function Pie({ rows, active, onActive }) {
-  const canvas = useRef(null);
-  const angle = useRef([]);
-  const { resolved: theme } = useTheme();
-
-  useEffect(() => {
-    const element = canvas.current;
-    const density = Math.max(1, window.devicePixelRatio || 1);
-    element.width = CHART_SIZE * density;
-    element.height = CHART_SIZE * density;
-    const context = element.getContext("2d");
-    context.scale(density, density);
-    const center = CHART_SIZE / 2;
-    const radius = center - 1.5;
-    const labels = [];
-    let start = -Math.PI / 2;
-    const separator = themeColor("--surface", "#fff");
-
-    angle.current = rows.map((row, index) => {
-      const end = start + row.share * TAU;
-      if (row.share <= 0) return end;
-      context.beginPath();
-      context.moveTo(center, center);
-      context.arc(center, center, radius, start, end);
-      context.closePath();
-      context.globalAlpha = active === null || active === index ? 1 : 0.55;
-      context.fillStyle = row.color;
-      context.fill();
-      context.globalAlpha = 1;
-      context.lineWidth = 3;
-      context.strokeStyle = separator;
-      if (row.share < 1) context.stroke();
-      const middle = (start + end) / 2;
-      if (row.share >= 0.05) labels.push({ middle, share: row.share });
-      start = end;
-      return end;
-    });
-
-    context.fillStyle = "#fff";
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.font = "700 18px Arial, sans-serif";
-    for (const { middle, share } of labels) {
-      const text = Math.round(share * 100) + "%";
-      const x = center + Math.cos(middle) * 132;
-      const y = center + Math.sin(middle) * 132;
-      context.lineWidth = 3;
-      context.strokeStyle = "#253347";
-      context.strokeText(text, x, y);
-      context.fillText(text, x, y);
-    }
-  }, [rows, active, theme]);
-
-  function move(event) {
-    const rect = canvas.current.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width - 0.5;
-    const y = (event.clientY - rect.top) / rect.height - 0.5;
-    if (Math.hypot(x, y) > 0.5 || !rows.length) {
-      onActive(null);
-      return;
-    }
-    const fromTop = (Math.atan2(y, x) + Math.PI / 2 + TAU) % TAU - Math.PI / 2;
-    const index = angle.current.findIndex((end) => fromTop < end);
-    onActive(index < 0 ? null : index);
-  }
-
-  return (
-    <canvas
-      className="pie"
-      ref={canvas}
-      role="img"
-      aria-label="流派占比饼图，详细比例见旁边的表格"
-      onPointerMove={move}
-      onPointerLeave={() => onActive(null)}
-    />
-  );
-}
 
 function detailText(row) {
   if (row.name === "蓝胖") {

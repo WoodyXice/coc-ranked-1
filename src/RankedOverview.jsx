@@ -2,6 +2,7 @@ import { Fragment, useMemo } from "react";
 import { formatTime } from "./battle-time.mjs";
 import StrategyNetwork from "./StrategyNetwork.jsx";
 import OverviewStrategyChart from "./OverviewStrategyChart.jsx";
+import TrophyBandStrategies from "./TrophyBandStrategies.jsx";
 import "./ranked-overview.css";
 
 const percent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
@@ -33,7 +34,7 @@ function Metric({ label, value, name, sample, onClick }) {
 }
 
 export default function RankedOverview({ rows, strategies, metricsByTag, metricStatuses, chartScope, mapSelection, cacheStatus, board, waiting, pending, unavailable,
-  accountLoading, enabled, onRefresh, onOpenVillages, onLookupPlayer, onOpenStrategies }) {
+  accountLoading, enabled, onRefresh, onOpenVillages, onLookupPlayer, onOpenStrategies, limit = 200, day, bandScope }) {
   const byUsage = useMemo(() => strategies.toSorted((a, b) => b.scoredCount - a.scoredCount || b.playerCount - a.playerCount
     || a.strategy.localeCompare(b.strategy, "zh-CN")), [strategies]);
   const recognized = byUsage.reduce((total, entry) => total + entry.scoredCount, 0);
@@ -84,6 +85,10 @@ export default function RankedOverview({ rows, strategies, metricsByTag, metricS
     <Fragment key={chartScope}>
       {!!rows.length && <StrategyNetwork rows={rows} strategies={byUsage} metricsByTag={metricsByTag}
         metricStatuses={metricStatuses} mapSelection={mapSelection} onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
+    </Fragment>
+    {!!rows.length && !fallback && <TrophyBandStrategies key={bandScope} scope={bandScope} rows={rows} metricsByTag={metricsByTag}
+      pending={pending} settled={metricStatuses.size} day={day} limit={limit} />}
+    <Fragment key={`${chartScope}:chart`}>
       {!!byUsage.length && <OverviewStrategyChart strategies={byUsage} total={recognized}
         onLookupPlayer={onLookupPlayer} onOpenStrategies={onOpenStrategies} />}
     </Fragment>

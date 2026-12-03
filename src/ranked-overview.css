@@ -200,6 +200,52 @@
 }
 .atlas-player-list button span { overflow-wrap: anywhere; }
 .atlas-player-list button small { color: var(--overview-muted); }
+.census-target { display: inline-flex; align-items: center; gap: 6px; color: var(--overview-muted); font-size: 13px; }
+.census-target input { width: 7ch; }
+.census-progress { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); margin: 0 0 13px; background: var(--surface); border: 1px solid var(--overview-line); border-radius: 8px; overflow: hidden; }
+.census-progress > div { display: grid; align-content: start; gap: 2px; padding: 12px 14px; border-inline-start: 1px solid var(--overview-line); margin-inline-start: -1px; }
+.census-progress dt { color: var(--overview-muted); font-size: 13px; font-weight: 650; }
+.census-progress dd { margin: 0; display: grid; gap: 2px; color: var(--overview-ink); font-size: 20px; font-weight: 700; }
+.census-progress small { color: var(--overview-muted); font-size: 12px; font-weight: 400; }
+.overview-bands { margin: 20px 0; }
+.overview-bands > header { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 13px; margin-bottom: 10px; }
+.overview-bands h3 { margin: 0; font-size: 18px; line-height: 1.35; color: var(--overview-ink); }
+.overview-bands > header p { margin: 4px 0 0; color: var(--overview-muted); font-size: 13px; }
+.band-tools { display: flex; align-items: center; gap: 8px; }
+.band-tools .metric-control { margin-bottom: 0; }
+.band-tools > button { border: 1px solid var(--overview-line); background: var(--surface); }
+.band-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; }
+.band-card { min-width: 0; padding: 12px; border: 1px solid var(--overview-line); border-radius: 8px; background: var(--surface); }
+.band-card header { margin-bottom: 8px; }
+.band-card h4 { margin: 0; font-size: 16px; color: var(--overview-ink); }
+.band-card header small, .band-legend small, .band-empty { color: var(--overview-muted); font-size: 12px; }
+.band-thin { color: var(--gold-text); }
+.band-body { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 12px; }
+.band-pie .pie { width: 132px; }
+.band-legend { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.band-legend li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; }
+.band-name { overflow-wrap: anywhere; color: var(--overview-ink); }
+.band-legend strong { color: var(--overview-ink); }
+.band-empty { margin: 8px 0; }
+.band-tools { flex-wrap: wrap; justify-content: flex-end; }
+.band-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--overview-muted); font-size: 13px; }
+.band-pick select { min-height: 34px; padding: 4px 8px; border: 1px solid var(--overview-line); border-radius: 6px; background: var(--surface); color: var(--overview-ink); font: inherit; }
+.band-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.band-open:hover { text-decoration: underline; }
+.band-detail { padding: 16px 18px; }
+.band-detail h4 { font-size: 18px; }
+.band-detail-body { display: grid; grid-template-columns: 340px minmax(0, 1fr); align-items: center; gap: 28px; }
+.band-detail .band-pie .pie { width: 340px; max-width: 100%; }
+.band-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.band-table th, .band-table td { padding: 7px 8px; border-bottom: 1px solid var(--overview-line); text-align: end; white-space: nowrap; }
+.band-table thead th { color: var(--overview-muted); font-size: 12px; font-weight: 650; }
+.band-table th:first-child { text-align: start; white-space: normal; }
+.band-table tbody th { color: var(--overview-ink); font-weight: 600; }
+.band-table tbody th .color-key { display: inline-block; margin-inline-end: 8px; vertical-align: -1px; }
+.band-table td { color: var(--overview-muted); font-variant-numeric: tabular-nums; }
+.band-table td strong { color: var(--overview-ink); }
+.band-note { display: block; margin-top: 2px; color: var(--overview-muted); font-size: 12px; font-weight: 400; }
+@media (max-width: 760px) { .band-detail-body { grid-template-columns: minmax(0, 1fr); justify-items: center; } }
 .overview-footnote { margin: 20px 0; }
 @container (max-width: 620px) {
   .overview-readings { margin-bottom: 9px; }

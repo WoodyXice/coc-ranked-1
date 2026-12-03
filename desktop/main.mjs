@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, session, shell } from "electron";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
@@ -9,11 +9,12 @@ import { getReport } from "../analytics.mjs";
 import { fetchLegendLeaderboard, fetchLegendLocations, legendBoardLocation } from "../collector.mjs";
 import { workbookBytes } from "../files.mjs";
 import { freshLegendSnapshot, legendDayNumber } from "../insights.mjs";
-import { cachedReport, collectData, collectGroupedPlayer, collectTemporaryPlayer, createTemporaryGroupService, developerPortal, getPublicIp, sampleReport } from "./service.mjs";
+import { cachedReport, collectData, collectGroupedPlayer, collectTemporaryPlayer, createLegendCensusSource, createTemporaryGroupService, developerPortal, getPublicIp, sampleReport } from "./service.mjs";
 import { createAccountStore, importAccountsJson, validateDeveloperToken } from "./accounts.mjs";
 import { openDatabase } from "./database.mjs";
 import { createDefenseNoteStore } from "./defense-notes.mjs";
 import { createReportSources } from "./report-sources.mjs";
+import { createLegendCensus } from "./legend-census.mjs";
 import { createLegendMetricsService } from "./legend-metrics.mjs";
 import { createLegendSnapshots } from "./legend-snapshots.mjs";
 import { readWorkbook, writeWorkbook } from "./legend-workbook-io.mjs";
@@ -188,6 +189,26 @@ function createWindow(database, storageWarnings) {
       contents.send("coc:update-state-changed", state);
     }
   } });
+  // The census file keeps public leaderboard data and per-player strategy counts only.
+  const censusDirectory = resolve(app.getPath("userData"), "传奇普查");
+  const censusFile = resolve(censusDirectory, "census.json");
+  const census = createLegendCensus({
+    makeSource: token => createLegendCensusSource(token),
+    load: () => { try { return JSON.parse(readFileSync(censusFile, "utf8")); } catch { return null; } },
+    save: value => {
+      mkdirSync(censusDirectory, { recursive: true });
+      writeFileSync(censusFile + ".tmp", JSON.stringify(value));
+      renameSync(censusFile + ".tmp", censusFile);
+    },
+    publish: summary => {
+      if (!contents.isDestroyed() && contents.mainFrame?.url === rendererUrl) contents.send("coc:census-progress", summary);
+    },
+  });
+  window.once("closed", () => { census.stop(); census.flush(); });
+  bind(window, "coc:census-summary", census.summary);
+  bind(window, "coc:census-result", census.result);
+  bind(window, "coc:census-start", async (input) => census.start(await savedDeveloperToken(), { target: Number(input?.target), fresh: input?.fresh === true }));
+  bind(window, "coc:census-stop", census.stop);
   bind(window, "coc:update-state", updates.getUpdateState);
   bind(window, "coc:update-check", updates.checkForUpdates);
   bind(window, "coc:update-download", updates.downloadUpdate);

@@ -13,6 +13,15 @@ contextBridge.exposeInMainWorld("cocApp", {
   fetchLegendLeaderboard: (input) => invoke("coc:legend-leaderboard", input),
   fetchLegendPlayerMetrics: (input) => invoke("coc:legend-player-metrics", input),
   fetchLegendLocations: () => invoke("coc:legend-locations"),
+  censusSummary: () => invoke("coc:census-summary"),
+  censusResult: () => invoke("coc:census-result"),
+  startCensus: (input) => invoke("coc:census-start", input),
+  stopCensus: () => invoke("coc:census-stop"),
+  onCensusProgress: (callback) => {
+    const listener = (_event, summary) => callback(summary);
+    ipcRenderer.on("coc:census-progress", listener);
+    return () => ipcRenderer.removeListener("coc:census-progress", listener);
+  },
   fetchTemporaryPlayer: (input) => invoke("coc:temporary-player", input),
   fetchTemporaryGroupDetails: (input) => invoke("coc:temporary-group-details", input),
   getTemporaryQueryHistory: () => invoke("coc:temporary-query-history"),

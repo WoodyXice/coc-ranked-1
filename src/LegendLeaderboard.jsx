@@ -251,6 +251,7 @@ export default function LegendLeaderboard({ scope, active = true, overview = fal
   if (overview) return <RankedOverview rows={rows} strategies={strategies} metricsByTag={metricsByTag}
     metricStatuses={statuses} chartScope={chartScope} mapSelection={mapSelection} cacheStatus={cacheStatus}
     board={board} waiting={waiting} pending={metricsPending} unavailable={unavailable}
+    day={day} bandScope={`${location}:200`}
     accountLoading={accountLoading} enabled={enabled} onRefresh={refresh}
     onOpenVillages={onOpenVillages} onLookupPlayer={onLookupPlayer}
     onOpenStrategies={() => { setView("strategies"); onOpenGlobal?.(); }} />;

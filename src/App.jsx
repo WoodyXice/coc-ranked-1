@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AccountPanel from "./AccountPanel.jsx";
 import LegendLeaderboard from "./LegendLeaderboard.jsx";
+import LegendCensus from "./LegendCensus.jsx";
 import ReportDialog from "./ReportDialog.jsx";
 import TemporaryPlayer, { SavedPlayerHistory, TemporaryPlayerSearch, useTemporaryPlayerLookup } from "./TemporaryPlayer.jsx";
 import UpdatePanel from "./UpdatePanel.jsx";
@@ -20,7 +21,7 @@ function ThemeSelect() {
   </label>;
 }
 
-const sections = { overview: "总览", villages: "常用村庄", global: "全球榜", regional: "地区榜" };
+const sections = { overview: "总览", villages: "常用村庄", global: "全球榜", regional: "地区榜", census: "传奇 I 普查" };
 const emptyAccounts = { accounts: [], selectedTag: "", hasDeveloperToken: false };
 
 function errorMessage(error, secrets = []) {
@@ -238,6 +239,8 @@ export default function App() {
       {page === "villages" && <AccountPanel accounts={accounts} busy={accountLoading || !!busy} hasReport={!!cached?.fetchedAt}
         onSelect={openSaved} onSaveAccount={saveAccount} onRemoveAccount={removeAccount} onSaveDeveloperToken={saveDeveloperToken}
         history={lookup.history} onLookupPlayer={openPlayer} onQuery={() => openSaved(accounts.selectedTag, true)} onSample={openSample}/>}
+      {page === "census" && <LegendCensus hasDeveloperToken={accounts.hasDeveloperToken} accountLoading={accountLoading}
+        onOpenVillages={() => choosePage("villages")}/>}
       {["global","regional"].map(scope => {
         const visible = page === scope || (scope === "global" && page === "overview");
         return <div key={scope + tokenRevision} hidden={!visible}>

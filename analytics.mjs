@@ -11,7 +11,7 @@ const CATEGORIES = [
 ];
 
 const BOWLER_VARIANTS = ['其他蓝胖', '天女蓝胖', '隐龙蓝胖'];
-const OTHER_VARIANTS = ['其他', '皮卡泰坦', '纯气球', '废墟女巫'];
+const OTHER_VARIANTS = ['其他', '气球流'];
 
 function lookupKey(value) {
   return String(value ?? '').normalize('NFKC').toLowerCase().replace(/[\s_\-]/g, '');
@@ -32,9 +32,8 @@ const STRATEGIES = makeAliases([
   ['火球拆阵', '火球', 'fireball', 'fireball entry'],
   ['气球冰狗', '冰狗球', 'ice hound balloons', 'ice hound lalo', 'ice lalo'],
   ['其他', 'other', 'others', 'unknown', '未分类'],
-  ['皮卡泰坦', 'pekka titan', 'pekka electro titan'],
-  ['纯气球', 'mass balloons', 'mass balloon'],
-  ['废墟女巫', 'ruin witch', 'ruin witches'],
+  ['四王拆阵', 'four heroes fireball'],
+  ['气球流', '纯气球', 'mass balloons', 'mass balloon', 'balloon squads'],
 ]);
 
 const UNITS = makeAliases([
@@ -44,7 +43,7 @@ const UNITS = makeAliases([
   ['Thrower', '巨矛投手', '投矛手', '投手', 'throwers', 'longshot'],
   ['Dragon', '飞龙', '龙', 'dragons'],
   ['Electro Dragon', '雷电飞龙', '雷龙', 'electro dragons'],
-  ['Super Dragon', '超级飞龙', '超龙', 'super dragons'],
+  ['Super Dragon', '超级飞龙', '超级火龙', '超龙', 'super dragons'],
   ['Dragon Rider', '龙骑士', '龙骑', 'dragon riders'],
   ['Inferno Dragon', '地狱飞龙', '地狱龙', 'inferno dragons'],
   ['Baby Dragon', '飞龙宝宝', '龙宝'],
@@ -57,7 +56,13 @@ const UNITS = makeAliases([
   ['Invisibility Spell', '隐形法术', '隐身法术', '隐形', '隐身', 'invisibility'],
   ['Fireball', '火球', '火球装备', '巨大火球'],
   ['Archer Queen', '弓箭女皇', '女皇', 'queen'],
-  ['Grand Warden', '大守护者', '咏王'],
+  ['Grand Warden', '大守护者', '咏王', '永王'],
+  ['Giant Arrow', '巨型箭矢', '穿云箭'],
+  ['Rocket Backpack', '火箭背包'],
+  ['Rocket Balloon', '火箭气球兵', '超级气球', 'rocket balloons'],
+  ['Super Minion', '超级亡灵', 'super minions'],
+  ['Earthquake Spell', '地震法术', '地震', 'earthquake'],
+  ['Recall Spell', '召回法术', '召回', 'recall'],
   ['Frozen Arrow', '冰封箭矢'],
   ['Healer Puppet', '天使木偶'],
   ['Root Rider', '根蔓', '根骑', 'root riders'],
@@ -65,7 +70,7 @@ const UNITS = makeAliases([
   ['Miner', '矿工', 'miners'],
   ['Hog Rider', '野猪', 'hog riders'],
   ['Lava Hound', '熔岩狗', '天狗', 'lava hounds'],
-  ['Dragon Duke', '飞龙公爵', '飛龍公爵'],
+  ['Dragon Duke', '飞龙公爵', '飛龍公爵', '龙王'],
   ['Monolith Arrow', '擎天箭矢'],
   ['Electro Fangs', '雷电獠牙', '雷電獠牙'],
   ['Balloon Squad', '气球兵小队', '氣球兵小隊'],
@@ -124,7 +129,7 @@ function getStrategy(name) {
 
 function getCategory(name) {
   if (BOWLER_VARIANTS.includes(name)) return '蓝胖';
-  if (name === '火球超女巫') return '火球拆阵';
+  if (name === '四王拆阵') return '火球拆阵';
   return CATEGORIES.some(category => category.name === name) ? name : '其他';
 }
 
@@ -168,12 +173,21 @@ function normalizeArmy(attack, code) {
       if (name && gear.length) equipmentByHero.set(name, [...(equipmentByHero.get(name) ?? []), ...gear]);
     }
   }
+  const modes = new Map();
+  if (Array.isArray(rawHeroes)) {
+    for (const hero of rawHeroes) {
+      const name = normalizeUnits([hero])[0]?.name;
+      if (name && Number.isSafeInteger(hero?.mode)) modes.set(name, hero.mode);
+    }
+  }
   const heroes = normalizeUnits(rawHeroes).map(hero => ({
     ...hero,
     equipment: normalizeUnits(equipmentByHero.get(hero.name)),
+    ...(modes.has(hero.name) ? { mode: modes.get(hero.name) } : {}),
   }));
   return {
     troops: normalizeUnits(payloadTroops ?? attack.troops ?? attack.units, true),
+    castleTroops: normalizeUnits(army?.clanCastleTroops, true),
     spells: normalizeUnits(army?.spells ?? attack.spells),
     heroes,
     equipment: normalizeUnits([...equipment, ...heroes.flatMap(hero => hero.equipment)]),
@@ -262,16 +276,27 @@ function classify(army) {
   }
   if (troop('Super Yeti') >= 3) return '超级大雪怪';
   if (troop('Thrower') >= 5) return '巨矛投手';
-  if (troop('Ice Hound') > 0 && troop('Balloon') >= 10) return '气球冰狗';
+  // Squads are counted as trained squads, not as the balloons inside them.
+  const balloonSquads = army.troops.find(unit => unit.name === 'Balloon Squad')?.count ?? 0;
+  const iceHounds = troop('Ice Hound') + (army.castleTroops?.find(unit => unit.name === 'Ice Hound')?.count ?? 0);
+  if (iceHounds >= 2 && balloonSquads >= 10) return '气球冰狗';
+  if (balloonSquads >= 15) return '气球流';
   if (dragons >= 5) return '龙流';
-  const warden = loadoutFor(army, 'Grand Warden');
-  const gear = army.heroes.some(hero => hero.equipment.length) ? warden : army.equipment;
-  if (gear?.some(unit => unit.name === 'Fireball') && invisibility >= 2) {
-    return troop('Super Witch') >= 3 ? '火球超女巫' : '火球拆阵';
+
+  // Share codes mark an air-mode Grand Warden with m1; no mode is the ground form.
+  const warden = army.heroes.find(hero => hero.name === 'Grand Warden');
+  if (warden && warden.mode !== 1 && loadoutFor(army, 'Grand Warden')?.some(unit => unit.name === 'Fireball')) {
+    const spell = name => army.spells.find(unit => unit.name === name)?.count ?? 0;
+    const support = troop('Rocket Balloon') > 5 || troop('Super Minion') > 3 || spell('Recall Spell') >= 1;
+    const carries = (hero, gear) => loadoutFor(army, hero)?.some(unit => unit.name === gear);
+    if ((spell('Earthquake Spell') >= 5 || support)
+      && carries('Archer Queen', 'Giant Arrow') && carries('Dragon Duke', 'Rocket Backpack')) return '四王拆阵';
+    if (spell('Earthquake Spell') > 2 || support) return '火球拆阵';
   }
-  if (troop('P.E.K.K.A') >= 2 && troop('Electro Titan') >= 2) return '皮卡泰坦';
-  if (troop('Balloon') >= 20 && dragons === 0 && !troop('Lava Hound')) return '纯气球';
-  if (troop('Ruin Witch') >= 3) return '废墟女巫';
+
+  // P.E.K.K.A-Titan and Ruin Witch armies are counted as 其他 for now.
+  if (troop('P.E.K.K.A') >= 2 && troop('Electro Titan') >= 2) return '其他';
+  if (troop('Ruin Witch') >= 3) return '其他';
   return mainForceStrategy(counts, army);
 }
 
@@ -338,10 +363,8 @@ export const sampleData = {
     { name: '超级大雪怪', count: 94 },
     { name: '火球拆阵', count: 50 },
     { name: '气球冰狗', count: 30 },
-    { name: '其他', count: 25 },
-    { name: '皮卡泰坦', count: 9 },
-    { name: '纯气球', count: 2 },
-    { name: '废墟女巫', count: 1 },
+    { name: '其他', count: 35 },
+    { name: '气球流', count: 2 },
   ],
 };
 

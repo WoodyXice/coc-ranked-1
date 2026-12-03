@@ -204,6 +204,7 @@ export function legendPlayerMetrics(history, now = new Date()) {
     if (!previous || battleInstant(hit) > battleInstant(previous)) latestLineups.set(name, hit);
   }
   const common = named[0];
+  const other = strategies.find(({ strategy }) => strategy === "其他");
   const attackCount = strategies.reduce((sum, item) => sum + item.scoredCount, 0);
   const threeStarCount = strategies.reduce((sum, item) => sum + item.threeStarCount, 0);
 
@@ -232,6 +233,9 @@ export function legendPlayerMetrics(history, now = new Date()) {
       const sampleArmy = sample && lineupSample(sample.army);
       return { strategy, count, scoredCount, threeStarCount, ...(sampleArmy && { sampleArmy }) };
     }),
+    // Attacks whose army fits no named strategy; kept apart so strategy tables stay named-only.
+    otherScoredCount: other?.scoredCount ?? 0,
+    otherThreeStarCount: other?.threeStarCount ?? 0,
     attackCount,
     threeStarRate: attackCount ? threeStarCount / attackCount : null,
     averageDailyAttack: attackDays ? attackTotal / attackDays : null,
@@ -304,6 +308,58 @@ export function legendStrategyLeaderboard(rows, metricsByTag) {
     lineups: group.lineups.map(({ sampleArmy, ...source }) => ({ ...source, army: JSON.parse(sampleArmy) })),
     threeStarRate: group.threeStarCount / group.scoredCount,
   })).sort((a, b) => compareStrategyResults(a, b) || a.strategy.localeCompare(b.strategy, "zh-CN"));
+}
+
+// Named strategies plus one 其他 entry for attacks that fit no named strategy.
+export function strategiesWithOther(metrics) {
+  const named = metrics?.strategies ?? [];
+  return metrics?.otherScoredCount > 0
+    ? [...named, { strategy: "其他", scoredCount: metrics.otherScoredCount, threeStarCount: metrics.otherThreeStarCount ?? 0 }]
+    : named;
+}
+
+export function legendTrophyBandStrategies(rows, metricsByTag, { width = 100, maxSlices = 7 } = {}) {
+  const bands = new Map();
+  for (const { playerTag, trophies } of rows) {
+    if (!Number.isFinite(trophies)) continue;
+    const min = Math.floor(trophies / width) * width;
+    let band = bands.get(min);
+    if (!band) {
+      band = { min, max: min + width - 1, playerCount: 0, reportedCount: 0, scoredTotal: 0, groups: new Map() };
+      bands.set(min, band);
+    }
+    band.playerCount++;
+    const metrics = metricsByTag.get(playerTag);
+    if (!metrics) continue;
+    band.reportedCount++;
+    for (const { strategy, scoredCount, threeStarCount } of metrics.strategies ?? []) {
+      if (!(scoredCount > 0)) continue;
+      let group = band.groups.get(strategy);
+      if (!group) band.groups.set(strategy, group = { strategy, scoredCount: 0, threeStarCount: 0, playerCount: 0 });
+      group.scoredCount += scoredCount;
+      group.threeStarCount += threeStarCount;
+      group.playerCount++;
+      band.scoredTotal += scoredCount;
+    }
+  }
+  return [...bands.values()].sort((a, b) => b.min - a.min).map(({ groups, ...band }) => {
+    // 其他 always comes last: unrecognised attacks plus the small strategies beyond maxSlices.
+    const other = groups.get("其他");
+    groups.delete("其他");
+    const sorted = [...groups.values()].sort((a, b) => b.scoredCount - a.scoredCount
+      || b.playerCount - a.playerCount || a.strategy.localeCompare(b.strategy, "zh-CN"));
+    const room = other ? maxSlices - 1 : maxSlices;
+    const slices = sorted.length > room ? sorted.slice(0, maxSlices - 1) : sorted;
+    const rest = sorted.slice(slices.length);
+    if (other || rest.length) slices.push(rest.reduce((sum, group) => ({
+      ...sum,
+      scoredCount: sum.scoredCount + group.scoredCount,
+      threeStarCount: sum.threeStarCount + group.threeStarCount,
+      merged: [...sum.merged, group.strategy],
+    }), { strategy: "其他", scoredCount: other?.scoredCount ?? 0, threeStarCount: other?.threeStarCount ?? 0,
+      unrecognized: other?.scoredCount ?? 0, merged: [] }));
+    return { ...band, slices: slices.map(slice => ({ ...slice, share: slice.scoredCount / band.scoredTotal })) };
+  });
 }
 
 function carriedTotal(item) {
