@@ -367,6 +367,10 @@ test("气球冰狗 splits into 火球狗球 and 反击狗球 by hero gear and sp
   assert.equal(strategyOf("u10x199-2x76"), "其他气球冰狗");
   assert.equal(strategyOf("h1e17-2e22-6e61u10x199-2x76"), "火球狗球");
   assert.equal(strategyOf("h1e17-7e60u10x199-2x76s2x109"), "反击狗球");
+  // From 7 balloon squads: the 7–8 squad 火球狗球 with dragons and rocket balloons; 6 squads stay out.
+  assert.equal(strategyOf("h2e22-6e61u7x199-2x76-4x23-6x57"), "火球狗球");
+  assert.equal(strategyOf("h2e22-6e61u8x199-2x76"), "火球狗球");
+  assert.notEqual(strategyOf("h2e22-6e61u6x199-2x76"), "火球狗球");
   const report = getReport({ source: "import", counts: [
     { name: "火球狗球", count: 3 }, { name: "反击狗球", count: 2 }, { name: "气球冰狗", count: 1 }, { name: "四王拆阵", count: 1 },
   ] });
@@ -570,6 +574,9 @@ test("Legend trophy bands show unrecognised attacks as 其他 together with the 
   assert.deepEqual(band.slices.map(({ strategy, scoredCount, threeStarCount }) => [strategy, scoredCount, threeStarCount]),
     [["甲", 4, 1], ["乙", 3, 1], ["其他", 7, 3]]);
   assert.deepEqual([band.slices[2].unrecognized, band.slices[2].merged, band.scoredTotal], [5, ["丙"], 14]);
+  assert.deepEqual(band.slices[2].parts, [
+    { strategy: "丙", scoredCount: 2, threeStarCount: 1, playerCount: 1, share: 2 / 14 },
+    { strategy: "未归入任何流派", scoredCount: 5, threeStarCount: 2, playerCount: 1, share: 5 / 14 }]);
   const [roomy] = legendTrophyBandStrategies([{ playerTag: "#A", trophies: 5000 }], players, { maxSlices: 4 });
   assert.deepEqual(roomy.slices.map(({ strategy }) => strategy), ["甲", "乙", "丙", "其他"]);
 });

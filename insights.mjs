@@ -463,7 +463,11 @@ export function legendTrophyBandStrategies(rows, metricsByTag, { width = 100, ma
       threeStarCount: sum.threeStarCount + group.threeStarCount,
       merged: [...sum.merged, group.strategy],
     }), { strategy: "其他", scoredCount: other?.scoredCount ?? 0, threeStarCount: other?.threeStarCount ?? 0,
-      unrecognized: other?.scoredCount ?? 0, merged: [] }));
+      unrecognized: other?.scoredCount ?? 0, merged: [],
+      // What 其他 holds, each with its own share of the band: the small strategies, then unrecognised attacks.
+      parts: [...rest, ...other ? [{ ...other, strategy: "未归入任何流派" }] : []]
+        .map(({ strategy, scoredCount, threeStarCount, playerCount }) => ({ strategy, scoredCount, threeStarCount, playerCount,
+          share: scoredCount / band.scoredTotal })) }));
     return { ...band, slices: slices.map(({ players, variants, ...slice }) => ({
       ...slice,
       share: slice.scoredCount / band.scoredTotal,

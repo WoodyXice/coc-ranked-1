@@ -286,7 +286,8 @@ function classify(army) {
   // Squads are counted as trained squads, not as the balloons inside them.
   const balloonSquads = army.troops.find(unit => unit.name === 'Balloon Squad')?.count ?? 0;
   const iceHounds = troop('Ice Hound') + (army.castleTroops?.find(unit => unit.name === 'Ice Hound')?.count ?? 0);
-  if (iceHounds >= 2 && balloonSquads >= 10) {
+  // 7 squads: 2 ice hounds with 7–8 squads plus dragons and rocket balloons is the same 火球狗球 air army.
+  if (iceHounds >= 2 && balloonSquads >= 7) {
     const fireball = carries('Grand Warden', 'Fireball');
     const portal = carries('Minion Prince', 'Portal Pendant');
     if (fireball && (portal || spell('Recall Spell') >= 1)) return '火球狗球';

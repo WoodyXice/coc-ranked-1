@@ -115,7 +115,7 @@ export default function LegendCensus({ hasDeveloperToken, accountLoading, onOpen
         {summary.updatedAt && <small>保存于 {formatTime(summary.updatedAt)}</small>}</dd></div>
     </dl>}
 
-    <TrophyBandPanel players={result?.players} label="普查的杯数段流派分布" description={<>{result?.previous && "上一份普查 · "}{result?.players.length
+    <TrophyBandPanel census players={result?.players} label="普查的杯数段流派分布" description={<>{result?.previous && "上一份普查 · "}{result?.players.length
       ? `图表含 ${count.format(chartPlayers)} 名传奇 I，其中 ${count.format(chartReported)} 人有战报 · 只计有星数的进攻，「其他」为未归入任何流派的进攻`
       : "收集完成后在这里生成图表。"}{running && " · 收集中图表不变，点「刷新图表」查看当前进度"}</>}
       tools={<button type="button" disabled={!summary} onClick={loadResult}>刷新图表</button>} />

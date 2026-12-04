@@ -92,10 +92,16 @@ function BandCard({ band, onOpen }) {
   </article>;
 }
 
+function rate(part) {
+  return part.scoredCount ? percent.format(part.threeStarCount / part.scoredCount) : "—";
+}
+
 // 气球冰狗 and 火球拆阵 slices hold their sub-styles; each family gets its own table under the pie.
-function VariantBreakdown({ slices }) {
-  const families = slices.filter(slice => slice.variants?.length);
-  if (!families.length) return null;
+// The census skips the 火球拆阵 table and instead lists what 其他 holds: small strategies and unrecognised attacks.
+function VariantBreakdown({ slices, census }) {
+  const families = slices.filter(slice => slice.variants?.length && !(census && slice.strategy === "火球拆阵"));
+  const other = census && slices.find(slice => slice.strategy === "其他" && slice.parts?.length);
+  if (!families.length && !other) return null;
   return <div className="band-variants">{families.map(slice =>
     <section key={slice.strategy} aria-label={`${slice.strategy}细分`}>
       <h5><span className="color-key" style={{ background: slice.color }} />{slice.strategy}细分
@@ -106,14 +112,28 @@ function VariantBreakdown({ slices }) {
           <th scope="row">{variant.strategy}</th>
           <td><strong>{percent.format(variant.share)}</strong></td>
           <td>{count.format(variant.scoredCount)}</td>
-          <td>{variant.scoredCount ? percent.format(variant.threeStarCount / variant.scoredCount) : "—"}</td>
+          <td>{rate(variant)}</td>
           <td>{variant.playerCount ? count.format(variant.playerCount) : "—"}</td>
         </tr>)}</tbody>
       </table>
-    </section>)}</div>;
+    </section>)}
+    {other && <section aria-label="其他细分">
+      <h5><span className="color-key" style={{ background: other.color }} />其他细分（小众流派 / 未归入任何流派）
+        <small>{count.format(other.scoredCount)} 场</small></h5>
+      <table className="band-table">
+        <thead><tr><th scope="col">流派</th><th scope="col">使用率</th><th scope="col">场数</th><th scope="col">三星率</th><th scope="col">使用人数</th></tr></thead>
+        <tbody>{other.parts.map(part => <tr key={part.strategy}>
+          <th scope="row">{part.strategy}</th>
+          <td><strong>{percent.format(part.share)}</strong></td>
+          <td>{count.format(part.scoredCount)}</td>
+          <td>{rate(part)}</td>
+          <td>{part.playerCount ? count.format(part.playerCount) : "—"}</td>
+        </tr>)}</tbody>
+      </table>
+    </section>}</div>;
 }
 
-function BandDetail({ band }) {
+function BandDetail({ band, census }) {
   const [active, setActive] = useState(null);
   const slices = useSlices(band);
   const label = bandLabel(band);
@@ -138,7 +158,7 @@ function BandDetail({ band }) {
         })}</tbody>
       </table>
     </div> : <p className="band-empty">暂无有星数的进攻</p>}
-    <VariantBreakdown slices={slices} />
+    <VariantBreakdown slices={slices} census={census} />
   </article>;
 }
 
@@ -151,7 +171,8 @@ export function BandWidthControl({ width, onWidth }) {
 
 // One trophy band at a time with a band picker, or every band at once with 「显示全部」.
 // players: [trophies] or [trophies, compactStrategies(...)].
-export function TrophyBandPanel({ players, label, description, tools }) {
+// census: the 传奇 I 普查 page, which lists 其他 under the pie in place of the 火球拆阵 split.
+export function TrophyBandPanel({ players, label, description, tools, census = false }) {
   const [width, setWidth] = useState(100);
   const [chosen, setChosen] = useState(null);
   const [showAll, setShowAll] = useState(false);
@@ -185,7 +206,7 @@ export function TrophyBandPanel({ players, label, description, tools }) {
     </header>
     {showAll
       ? overview.length > 0 && <div className="band-grid">{overview.map(item => <BandCard key={item.min} band={item} onOpen={open} />)}</div>
-      : band && <BandDetail key={band.min} band={band} />}
+      : band && <BandDetail key={band.min} band={band} census={census} />}
   </section>;
 }
 
